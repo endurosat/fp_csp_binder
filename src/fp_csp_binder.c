@@ -83,8 +83,14 @@ bool fp_csp_binder_start(void)
 {
     bool server_thread_res = false;
 
+    // Initialise the task monitor only for the threads that start: a monitor that watches a task from
+    // its initialisation would reset the system over a thread that never runs
+#ifdef ENABLE_UDP_THREAD
     TASK_MONITOR_INIT(TASK_ID_UDP);
+#endif
+#ifdef ENABLE_RDP_THREAD
     TASK_MONITOR_INIT(TASK_ID_RDP);
+#endif
 
 #ifdef ENABLE_UDP_THREAD
     server_thread_res = csp_start_fp_server(&udp_server_cfg);
@@ -249,26 +255,32 @@ void fp_csp_binder_rx_thread_func(void *p_args)
 
         if (NULL != p_server_cfg->csp_params.p_active_conn)
         {
-            while (NULL != (p_rpacket = csp_read(p_server_cfg->csp_params.p_active_conn, 50)))
+            // Serve the connection until it is idle for 50 ms, then close it, but only if no request waits.
+            // The client can send its next request on the same connection just after the last read timed
+            // out; csp_close() would discard that request. csp_close_if_idle() keeps the connection open
+            // while a request waits (it is read in the next pass), and a request that comes after the
+            // close goes to a new connection.
+            do
             {
-                /* Log the FP cmd_id so a request can be matched RX->TX across the trace. */
-                uint16_t rx_if;
-                uint32_t rx_fn;
-                uint16_t rx_cmd;
-                fp_diag_ids(p_rpacket, &rx_if, &rx_fn, &rx_cmd);
-                ES_TRACE_INFO("[%s] RX %s len=%u iface=%u func=0x%08lx cmd_id=%u",
-                              p_server_cfg->p_cfg_name, fp_diag_kind(p_rpacket), p_rpacket->length,
-                              (unsigned)rx_if, (unsigned long)rx_fn, (unsigned)rx_cmd);
+                while (NULL != (p_rpacket = csp_read(p_server_cfg->csp_params.p_active_conn, 50)))
+                {
+                    /* Log the FP cmd_id so a request can be matched RX->TX across the trace. */
+                    uint16_t rx_if;
+                    uint32_t rx_fn;
+                    uint16_t rx_cmd;
+                    fp_diag_ids(p_rpacket, &rx_if, &rx_fn, &rx_cmd);
+                    ES_TRACE_INFO("[%s] RX %s len=%u iface=%u func=0x%08lx cmd_id=%u",
+                                  p_server_cfg->p_cfg_name, fp_diag_kind(p_rpacket), p_rpacket->length,
+                                  (unsigned)rx_if, (unsigned long)rx_fn, (unsigned)rx_cmd);
 
-                csp_fp_dispatch_rcvd_packet(p_rpacket, &p_server_cfg->csp_params);
+                    csp_fp_dispatch_rcvd_packet(p_rpacket, &p_server_cfg->csp_params);
 
-                // This loop does not end while a packet arrives on the connection in each read timeout. Without
-                // this indication a peer that sends continuously stops the alive reports of a thread that works,
-                // and the task monitor then resets the system
-                TASK_MONITOR_ALIVE_INDICATION(p_server_cfg->task_mon_id);
-            }
-
-            csp_close(p_server_cfg->csp_params.p_active_conn);
+                    // This loop does not end while a packet arrives on the connection within each read timeout. Without
+                    // this indication a peer that sends continuously stops the alive reports of a thread that works,
+                    // and the task monitor then resets the system
+                    TASK_MONITOR_ALIVE_INDICATION(p_server_cfg->task_mon_id);
+                }
+            } while (CSP_ERR_AGAIN == csp_close_if_idle(p_server_cfg->csp_params.p_active_conn));
         }
     }
 }

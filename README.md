@@ -21,7 +21,7 @@ fp_csp_binder is source-available under the [EnduroSat Software License](LICENSE
 
 - [fp](https://github.com/endurosat/fp) 1.5.1 or later (CMake target `svc_fp`), with its host
   configuration target `svc_fp_cfg` (see the fp README)
-- [csp-es](https://github.com/endurosat/csp-es) 1.4.0 or later (CMake target `csp_es`)
+- [csp-es](https://github.com/endurosat/csp-es) 1.5.0 or later (CMake target `csp_es`): the server threads close an idle connection with `csp_close_if_idle()`
 - CMake 3.20 or later (required by csp-es) and a C11 compiler
 - FP service bindings generated from Franca IDL (FIDL) by **macchiato**, EnduroSat's source code
   generator, with the `c-gen3` generator, version 1.0 or later. macchiato is being prepared for
@@ -97,12 +97,12 @@ target_link_libraries(fp_csp_binder_deps INTERFACE my_rtos my_logger)
 
 | Macro | Required | Meaning |
 | --- | --- | --- |
-| `ENABLE_UDP_THREAD`, `ENABLE_RDP_THREAD` | at least one | Start a UDP and/or an RDP server thread |
+| `ENABLE_UDP_THREAD`, `ENABLE_RDP_THREAD` | at least one | Start a UDP and/or an RDP server thread. The template enables UDP only; define `ENABLE_RDP_THREAD` if a client sends FP requests over RDP |
 | `CSP_FP_UDP_SERVER_PORT`, `CSP_FP_UDP_BACKLOG_CNT` | with UDP | CSP port and connection backlog of the UDP server |
 | `CSP_FP_RDP_SERVER_PORT`, `CSP_FP_RDP_BACKLOG_CNT` | with RDP | CSP port and connection backlog of the RDP server |
 | `FS_MAX_CSP_BUF_SZ_BYTES` | yes | FP response buffer size per server thread (template: `CSP_SERVICE_CFG_BUFFER_SZ`) |
 | `SERVER_THREAD_STACK_SZ`, `SERVER_THREAD_PRIO` | yes (read by the OS port) | Stack size and priority of the server threads. CMSIS-RTOS2: bytes and an `osPriority_t`; FreeRTOS: `StackType_t` words and a numeric priority |
-| `TASK_ID_UDP`, `TASK_ID_RDP` | yes | Task monitor IDs of the server threads |
+| `TASK_ID_UDP`, `TASK_ID_RDP` | for each enabled thread | Task monitor IDs of the server threads. `TASK_MONITOR_INIT` is called only for an enabled thread |
 | `TASK_MONITOR_INIT(id)`, `TASK_MONITOR_ALIVE_INDICATION(id)`, `TASK_MONITOR_START(id, hnd)` | yes, may be empty | Map to your watchdog or task monitor; `TASK_MONITOR_START` is called by the OS port. A server thread calls `TASK_MONITOR_ALIVE_INDICATION` before each wait for a connection and after each handled packet, so keep it short |
 | `FP_CSP_BINDER_PRE_REQUEST_HOOK(timeout)` | no | Called before every synchronous and asynchronous request with a wait limit of 10 000 ms (`timeout`, not the request timeout); return `FP_CMD_STATUS_TIMEOUT` to reject the request. Default: `FP_CMD_STATUS_NOERROR`. The templates map it to `fp_csp_binder_os_pre_request_hook()` |
 | `FP_CSP_BINDER_INIT_LOGGER` | no | Expanded once at file scope in each core source file, without a trailing semicolon: leave it empty or make it a complete declaration (for example your logger's per-module registration macro) |
@@ -193,7 +193,7 @@ tracker holds the client-session lock, and dispatches it after the lock is relea
 
 ## Building and testing
 
-The functional tests build the library on Linux together with `fp` and `csp-es` and run two tests:
+The functional tests build the library on Linux together with `fp` and `csp-es` and run three tests:
 
 1. **Initialisation test** (`fp_client`): initialises CSP with a ZMQ interface and the binder, and
    starts the binder's server threads.
@@ -204,10 +204,17 @@ The functional tests build the library on Linux together with `fp` and `csp-es` 
    that the asynchronous callbacks run without the client-session lock. T6 checks that a server
    thread reports alive to the task monitor during a continuous stream of requests. T9 and T10
    check that the session close frees a parked response once and never a stale `p_pending_pkt`.
+3. **Close race test** (`tests/close_race`): a host unit test with the real server loop and the real
+   csp-es router; a fake kernel puts the server's idle close at each step of the router's delivery
+   of a new request. The request must be dispatched exactly once.
 
-Requirements: CMake 3.20 or later, GCC and G++ (the `fp` build needs a C++ compiler), make, git,
+`run_functional_tests.sh` runs tests 1 and 2 with and without the RDP server thread, then test 3.
+
+Requirements: CMake 3.20 or later, GCC and G++ (the `fp` build and the close race test need a C++ compiler), make, git,
 pkg-config, CA certificates for the HTTPS clones, and the libzmq development package. libcjson is
-optional (csp-es builds an extra tool with it). On Debian or Ubuntu:
+optional (csp-es builds an extra tool with it). The close race test needs Catch2 3: an installed
+one, or CMake fetches it from GitHub at configure time, which needs network access. On Debian or
+Ubuntu:
 
 ```bash
 sudo apt-get install cmake gcc g++ make git pkg-config ca-certificates libzmq3-dev

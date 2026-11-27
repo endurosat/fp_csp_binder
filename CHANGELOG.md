@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Host unit test `tests/close_race` (Catch2): the real server loop and the real csp-es router and
+  connection code on a fake kernel, which puts the server's idle close at each step of the router's
+  delivery of a new request. The request must be dispatched exactly once.
+- The functional tests also run without the RDP server thread (`FP_CSP_BINDER_TEST_RDP=OFF`), and
+  the initialisation test checks that the task monitor is initialised only for the enabled threads.
+
+### Changed
+
+- **Breaking:** requires csp-es 1.5.0 or later. The server threads close an idle connection with
+  `csp_close_if_idle()`.
+- The configuration template enables only the UDP server thread. Define `ENABLE_RDP_THREAD` if a
+  client sends FP requests over RDP. Projects that copied an earlier template keep RDP as before.
+- `TASK_MONITOR_INIT` is called only for an enabled server thread, and `TASK_ID_RDP` is needed only
+  with RDP. Before, a project without RDP initialised a monitor for a thread that never starts.
+
+### Fixed
+
+- A request that arrives just after the server's 50 ms read timed out is no longer discarded. The
+  server thread closes an idle connection only when no request waits in it, and otherwise reads on.
+  With csp-es 1.5.0, which gives a request that arrives during the close to a new connection, a
+  client that sends from the same source port no longer loses requests at the idle close.
+
 ## [2.0.0] - 2026-11-20
 
 ### Added

@@ -32,6 +32,7 @@ compile_commands.json
 
 # Test artifacts
 tests/scripts/build/
+tests/scripts/build-*/
 tests/scripts/deps/
 tests/config/fp/
 

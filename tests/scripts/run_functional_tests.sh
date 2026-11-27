@@ -9,6 +9,8 @@
 # 1. Setup environment (clone dependencies)
 # 2. Build all components
 # 3. Run functional tests
+# 4. Build and run them again without the RDP server thread
+# 5. Run the close race host test (tests/close_race)
 #
 # Usage: ./run_functional_tests.sh [--deps-dir <path>] [--build-dir <path>]
 #
@@ -73,6 +75,32 @@ if BUILD_DIR="$BUILD_DIR" bash "$SCRIPT_DIR/run_tests.sh"; then
     echo -e "${GREEN}✓ Tests passed${NC}"
 else
     echo -e "${RED}✗ Tests failed${NC}"
+    exit 1
+fi
+
+##############################################################################
+# Step 4: Build and run without the RDP server thread
+##############################################################################
+
+# The configuration template enables only the UDP thread, so test that build as well
+echo -e "\n${BLUE}Step 4: Building and running without the RDP server thread...${NC}"
+if TEST_RDP=OFF BUILD_DIR="$BUILD_DIR-nordp" DEPS_DIR="$DEPS_DIR" bash "$SCRIPT_DIR/build.sh" \
+    && BUILD_DIR="$BUILD_DIR-nordp" bash "$SCRIPT_DIR/run_tests.sh"; then
+    echo -e "${GREEN}✓ Tests without RDP passed${NC}"
+else
+    echo -e "${RED}✗ Tests without RDP failed${NC}"
+    exit 1
+fi
+
+##############################################################################
+# Step 5: Host test of the idle close against the CSP router
+##############################################################################
+
+echo -e "\n${BLUE}Step 5: Running the close race host test...${NC}"
+if BUILD_DIR="$BUILD_DIR" DEPS_DIR="$DEPS_DIR" bash "$SCRIPT_DIR/run_close_race_test.sh"; then
+    echo -e "${GREEN}✓ Close race test passed${NC}"
+else
+    echo -e "${RED}✗ Close race test failed${NC}"
     exit 1
 fi
 

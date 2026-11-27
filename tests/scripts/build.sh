@@ -12,6 +12,7 @@
 # Environment variables:
 #   BUILD_DIR: Build directory (default: ./build)
 #   DEPS_DIR: Dependencies directory (default: ./deps)
+#   TEST_RDP: ON (default) builds the RDP server thread; OFF builds without it
 ##############################################################################
 
 set -e
@@ -50,6 +51,7 @@ echo -e "\n${YELLOW}Configuring CMake...${NC}"
 cmake \
     -DCMAKE_BUILD_TYPE=Debug \
     -DCMAKE_PREFIX_PATH="$DEPS_DIR" \
+    -DFP_CSP_BINDER_TEST_RDP="${TEST_RDP:-ON}" \
     "$PROJECT_ROOT/tests"
 
 # Build

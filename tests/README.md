@@ -18,6 +18,8 @@ This script will:
 2. Create the fp configuration files in `config/fp/` from fp's templates
 3. Build the library and the test programs
 4. Run the tests
+5. Build and run the tests again without the RDP server thread, as the configuration template has it
+6. Build and run the close race host test (`close_race/`)
 
 ### Manual Steps
 
@@ -34,7 +36,11 @@ cd tests/scripts
 # Step 3: Run tests
 ./run_tests.sh
 
-# Step 4: Cleanup (optional): removes the build directory; --all also removes the dependencies
+# Step 4: Build and run the close race host test
+./run_close_race_test.sh
+
+# Step 5: Cleanup (optional): removes the build directories (including the no-RDP and close race
+# builds); --all also removes the dependencies
 ./cleanup.sh
 ```
 
@@ -43,7 +49,8 @@ cd tests/scripts
 ```
 tests/
 ├── README.md                          # This file
-├── CMakeLists.txt                     # Test build configuration
+├── CMakeLists.txt                     # Test build configuration (FP_CSP_BINDER_TEST_RDP=OFF: no RDP thread)
+├── close_race/                        # Host unit test of the idle close against the CSP router (Catch2)
 ├── config/
 │   ├── fp_csp_binder_cfg.h            # Linux test configuration (also defines the assertions)
 │   ├── fp_csp_binder_os.h             # Linux OS port header (defines the logging macros)
@@ -61,7 +68,8 @@ tests/
     ├── create_fp_config_user.sh       # Writes the POSIX fp_config_user.c (called by setup)
     ├── build.sh                       # Configures and builds with CMake
     ├── run_tests.sh                   # Runs the tests
-    └── cleanup.sh                     # Removes build output (and dependencies with --all)
+    ├── run_close_race_test.sh         # Builds and runs the close race host test
+    └── cleanup.sh                     # Removes the build directories, including the no-RDP and close race builds (and the dependencies with --all)
 ```
 
 ## Test Configuration
@@ -76,17 +84,20 @@ tests/
 ### Test Configuration (`config/fp_csp_binder_cfg.h`)
 
 - **UDP thread**: enabled on port 12
-- **RDP thread**: enabled on port 13
+- **RDP thread**: enabled on port 13; the build with `-DFP_CSP_BINDER_TEST_RDP=OFF`
+  (`TEST_RDP=OFF ./build.sh`) leaves it out
 - **Buffer size**: `CSP_SERVICE_CFG_BUFFER_SZ` (1024 bytes) from `config/csp_service_cfg.h`
-- **Task monitoring**: no task monitor; the alive indication calls a test hook (a weak no-op in
-  `config/fp_csp_binder_os.c`, which `fp_adversarial` replaces to count the indications)
+- **Task monitoring**: no task monitor; the init and the alive indication call test hooks (weak
+  no-ops in `config/fp_csp_binder_os.c`; `fp_client` replaces the init hook, `fp_adversarial` the
+  alive indication)
 
 ## Tests
 
 ### Test 1: Initialisation (`fp_client`)
 
 Initialises CSP with a ZMQ interface, FP and the binder, and starts the binder's server threads.
-It passes if every step succeeds. No FP request is sent.
+It passes if every step succeeds and the task monitor is initialised once for each enabled server
+thread and for no other. No FP request is sent.
 
 ### Test 2: Adversarial (`fp_adversarial`)
 
@@ -125,11 +136,25 @@ the `p_pending_pkt` field:
   fp's session manager, parks a CSP buffer in `p_pending_pkt` and closes the session. The close must
   free the buffer once and close the connection once.
 
+### Test 3: Close race (`close_race/`)
+
+A host unit test with the real binder server loop and the real csp-es router and connection code;
+a fake kernel (coroutines, virtual time, scripted preemption) replaces the OS. A client sends two
+requests from the same source port. The second one arrives when the server's 50 ms read times
+out, and the test puts the server's close at each OS call of the router, and the router's
+delivery at each OS call of the server. The server must dispatch both requests exactly once, and no
+CSP buffer or connection may stay in use. It needs Catch2 3: an installed one, or CMake fetches it
+from GitHub at configure time, which needs network access.
+
 ## Dependencies
 
 The scripts clone:
 - [`csp-es`](https://github.com/endurosat/csp-es): CSP library with ZMQ support
 - [`fp`](https://github.com/endurosat/fp): Function Protocol service library
+
+The close race test also needs [Catch2](https://github.com/catchorg/Catch2) 3. Its CMake build uses
+an installed Catch2 3 (for example `catch2` on Debian or Ubuntu) and otherwise fetches v3.7.1 from
+GitHub, so an offline machine needs it installed.
 
 System dependencies (checked, not installed, by the scripts):
 - `cmake` 3.20 or later, `make`
@@ -140,14 +165,18 @@ System dependencies (checked, not installed, by the scripts):
 
 ## Environment Variables
 
-- `CSP_ES_VERSION`, `FP_VERSION`: release tags to clone (defaults: `1.4.0` and `1.5.1`). A
+- `CSP_ES_VERSION`, `FP_VERSION`: release tags to clone (defaults: `1.5.0` and `1.5.1`). A
   dependency that is already cloned is reused, so remove the dependencies directory after changing
   a version.
 - `DEPS_DIR`, `BUILD_DIR`: base directories for dependencies and build output (default: the current
   directory). `build.sh`, `run_tests.sh` and `cleanup.sh` use `$DEPS_DIR/deps` and
-  `$BUILD_DIR/build`; `setup_environment.sh` takes the base directory as its first argument
-  instead. `run_functional_tests.sh` passes `$DEPS_DIR/deps` and `$BUILD_DIR/build` on to them, so
-  with it the dependencies end up in `deps/deps/` and the build in `build/build/`.
+  `$BUILD_DIR/build`; `build.sh` and `run_close_race_test.sh` take the dependencies from
+  `$DEPS_DIR/deps` or directly from `$DEPS_DIR`. `setup_environment.sh` takes the base directory as its
+  first argument instead. `run_functional_tests.sh` passes `$DEPS_DIR/deps` and `$BUILD_DIR/build`
+  on to them, so with it the dependencies end up in `deps/deps/` and the build in `build/build/`;
+  the build without RDP goes to `build-nordp/build/` and the close race test to
+  `build/build-close-race/`. Run on its own, `run_close_race_test.sh` builds in
+  `$BUILD_DIR/build-close-race`.
 
 Example:
 ```bash

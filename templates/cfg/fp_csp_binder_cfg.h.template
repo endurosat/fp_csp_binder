@@ -13,8 +13,10 @@
 /** @brief Spawn a UDP CSP thread to handle incoming FP requests on port @ref CSP_FP_UDP_SERVER_PORT */
 #define ENABLE_UDP_THREAD
 
-/** @brief Spawn an RDP CSP thread to handle incoming FP requests on port @ref CSP_FP_RDP_SERVER_PORT */
-#define ENABLE_RDP_THREAD
+/** @brief Spawn an RDP CSP thread to handle incoming FP requests on port @ref CSP_FP_RDP_SERVER_PORT.
+ *  Off by default: FP clients use UDP. Define it if a client of your project sends FP requests over RDP,
+ *  and set TASK_ID_RDP below. */
+/* #define ENABLE_RDP_THREAD */
 
 /** @brief Max number of bytes reserved for CSP FP response datagrams */
 #define FS_MAX_CSP_BUF_SZ_BYTES (CSP_SERVICE_CFG_BUFFER_SZ)
@@ -28,7 +30,7 @@
 #endif
 
 #ifdef ENABLE_RDP_THREAD
-/** @brief Server port for RDP FP communication (used for ground station exchanges) */
+/** @brief Server port for RDP FP communication */
 #define CSP_FP_RDP_SERVER_PORT (13)
 
 /** @brief Max number of RDP connections allocated for FP communication */
@@ -48,9 +50,13 @@
 
 /** @brief Task monitor IDs for the UDP and RDP server threads.
  *  Passed to the TASK_MONITOR_* macros below. If your project has a task monitor,
- *  map these to its task ID enumeration values. */
+ *  map these to its task ID enumeration values. Each ID is needed only when its thread is enabled. */
+#ifdef ENABLE_UDP_THREAD
 #define TASK_ID_UDP (0)
+#endif
+#ifdef ENABLE_RDP_THREAD
 #define TASK_ID_RDP (1)
+#endif
 
 /** @brief If task monitoring functionality is available it shall be initialized here */
 #define TASK_MONITOR_INIT(task_id)

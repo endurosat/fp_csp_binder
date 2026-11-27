@@ -76,6 +76,14 @@ target_include_directories(fp_csp_binder_test_cfg INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/config
 )
 
+# The default test build runs the UDP and the RDP server threads. With OFF, the library is built
+# without the RDP thread, as the configuration template has it
+option(FP_CSP_BINDER_TEST_RDP "Build the tests with the RDP server thread" ON)
+if(NOT FP_CSP_BINDER_TEST_RDP)
+    target_compile_definitions(fp_csp_binder_test_cfg INTERFACE FP_CSP_BINDER_TEST_NO_RDP)
+endif()
+message(STATUS "fp_csp_binder tests: RDP server thread ${FP_CSP_BINDER_TEST_RDP}")
+
 # Add the main fp_csp_binder library
 add_subdirectory(.. fp_csp_binder)
 

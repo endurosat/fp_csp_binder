@@ -10,6 +10,7 @@
  * This client:
  * - Initializes CSP with ZMQ transport
  * - Initializes FP client with fp_csp_binder
+ * - Checks that the task monitor is initialised only for the enabled server threads
  * - Sends synchronous FP requests to server
  * - Verifies response data
  * - Reports test results (pass/fail)
@@ -26,6 +27,51 @@
 #include "csp/interfaces/csp_if_zmqhub.h"
 #include "fp_disp.h"
 #include "fp_csp_binder.h"
+#include "fp_csp_binder_cfg.h"
+
+/* Task monitor IDs that the binder initialised (fp_csp_binder_cfg.h maps TASK_MONITOR_INIT here) */
+#define MONITOR_ID_CNT (2U)
+static unsigned g_monitor_init_cnt[MONITOR_ID_CNT];
+
+void fp_csp_binder_test_monitor_init(uint16_t task_id)
+{
+    if (task_id < MONITOR_ID_CNT)
+    {
+        g_monitor_init_cnt[task_id]++;
+    }
+}
+
+/**
+ * @brief Check that the task monitor is initialised once for each enabled server thread and for no
+ *        other: a monitor that watches a thread that never starts would reset the system.
+ */
+static int check_monitor_init(void)
+{
+    unsigned expected[MONITOR_ID_CNT] = { 0U };
+
+#ifdef ENABLE_UDP_THREAD
+    expected[TASK_ID_UDP] = 1U;
+#endif
+#ifdef ENABLE_RDP_THREAD
+    expected[TASK_ID_RDP] = 1U;
+    printf("[CLIENT] RDP server thread: enabled\n");
+#else
+    printf("[CLIENT] RDP server thread: disabled\n");
+#endif
+
+    for (unsigned id = 0U; id < MONITOR_ID_CNT; id++)
+    {
+        if (g_monitor_init_cnt[id] != expected[id])
+        {
+            fprintf(stderr, "[CLIENT] task monitor init of ID %u: %u call(s), expected %u\n",
+                    id, g_monitor_init_cnt[id], expected[id]);
+            return -1;
+        }
+    }
+
+    printf("[CLIENT] Task monitor initialised for the enabled threads only\n");
+    return 0;
+}
 
 /**
  * @brief Initialize CSP with ZMQ transport
@@ -101,6 +147,12 @@ int main(int argc, char *argv[])
     if (init_fp_service() != 0)
     {
         fprintf(stderr, "[CLIENT] Failed to initialize FP service\n");
+        return EXIT_FAILURE;
+    }
+
+    if (check_monitor_init() != 0)
+    {
+        fprintf(stderr, "[CLIENT] Task monitor init check failed\n");
         return EXIT_FAILURE;
     }
 
