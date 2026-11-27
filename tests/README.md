@@ -19,7 +19,8 @@ This script will:
 3. Build the library and the test programs
 4. Run the tests
 5. Build and run the tests again without the RDP server thread, as the configuration template has it
-6. Build and run the close race host test (`close_race/`)
+6. Build and run the tests again with the connectionless UDP server (`CSP_FP_UDP_CONN_LESS`)
+7. Build and run the close race host test (`close_race/`)
 
 ### Manual Steps
 
@@ -39,8 +40,8 @@ cd tests/scripts
 # Step 4: Build and run the close race host test
 ./run_close_race_test.sh
 
-# Step 5: Cleanup (optional): removes the build directories (including the no-RDP and close race
-# builds); --all also removes the dependencies
+# Step 5: Cleanup (optional): removes the build directories (including the no-RDP, connectionless
+# and close race builds); --all also removes the dependencies
 ./cleanup.sh
 ```
 
@@ -83,7 +84,8 @@ tests/
 
 ### Test Configuration (`config/fp_csp_binder_cfg.h`)
 
-- **UDP thread**: enabled on port 12
+- **UDP thread**: enabled on port 12, with connections; the build with
+  `-DFP_CSP_BINDER_TEST_UDP_CONN_LESS=ON` (`TEST_UDP_CONN_LESS=ON ./build.sh`) makes it connectionless
 - **RDP thread**: enabled on port 13; the build with `-DFP_CSP_BINDER_TEST_RDP=OFF`
   (`TEST_RDP=OFF ./build.sh`) leaves it out
 - **Buffer size**: `CSP_SERVICE_CFG_BUFFER_SZ` (1024 bytes) from `config/csp_service_cfg.h`
@@ -105,7 +107,7 @@ Runs an FP server and client in one process over the CSP loopback interface (no 
 T1–T3 and T8 each inject one stray CSP frame while a request is waiting; T4, T5 and T7 check how
 connections are closed and that the asynchronous callbacks run without the client-session lock;
 T6 checks the alive indications of a server thread; T9 and T10 check how the session close handles
-the `p_pending_pkt` field:
+the `p_pending_pkt` field; T11 checks the header of the UDP server's reply:
 
 - **T1, synchronous spoofing**: a frame from another node must not be accepted as the response.
 - **T2, synchronous stray frame**: a frame with a wrong command ID must not end the wait; the
@@ -119,9 +121,10 @@ the `p_pending_pkt` field:
   within 500 ms. An application pool frees its slot in fp's release handler (see T7), not by
   checking this field.
 - **T6, server alive indication**: 200 requests, 10 ms apart, on one connection keep the UDP server
-  thread in its read loop (50 ms idle wait in the test configuration) for 2 s. The thread must give the task monitor one alive indication
-  per handled packet. The test counts the indications through the hook that
-  `TASK_MONITOR_ALIVE_INDICATION` calls in `config/fp_csp_binder_cfg.h`.
+  thread in its read loop (50 ms idle wait in the test configuration) for 2 s. The thread must give
+  the task monitor one alive indication per handled packet. The test counts the indications through
+  the hook that `TASK_MONITOR_ALIVE_INDICATION` calls in `config/fp_csp_binder_cfg.h`. The server
+  accepts one connection for the stream, or none in the connectionless build.
 - **T7, asynchronous callbacks without the lock** (T7a reply, T7b timeout): the response handler
   and the release handler run without the client-session lock (a probe thread takes it while each
   handler waits), and the release handler runs once, after the connection is closed, with the
@@ -135,6 +138,11 @@ the `p_pending_pkt` field:
 - **T10, session closed with a response still parked**: the test opens a client session through
   fp's session manager, parks a CSP buffer in `p_pending_pkt` and closes the session. The close must
   free the buffer once and close the connection once.
+- **T11, reply header of the UDP server**: a raw CSP client sends two requests back to back on one
+  connection (one source port) and one on a new connection (a new source port), with a
+  priority that is not the default. Each reply must come from the server port 12 to the request's
+  source port, with the request's priority and the CRC32 flag. It runs in all three builds, so the
+  reply of the connectionless server is checked against the same expectations as a connection's.
 
 ### Test 3: Close race (`close_race/`)
 
@@ -174,7 +182,8 @@ System dependencies (checked, not installed, by the scripts):
   `$DEPS_DIR/deps` or directly from `$DEPS_DIR`. `setup_environment.sh` takes the base directory as its
   first argument instead. `run_functional_tests.sh` passes `$DEPS_DIR/deps` and `$BUILD_DIR/build`
   on to them, so with it the dependencies end up in `deps/deps/` and the build in `build/build/`;
-  the build without RDP goes to `build-nordp/build/` and the close race test to
+  the build without RDP goes to `build-nordp/build/`, the connectionless build to
+  `build-connless/build/` and the close race test to
   `build/build-close-race/`. Run on its own, `run_close_race_test.sh` builds in
   `$BUILD_DIR/build-close-race`.
 

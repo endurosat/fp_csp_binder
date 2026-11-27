@@ -10,7 +10,8 @@
 # 2. Build all components
 # 3. Run functional tests
 # 4. Build and run them again without the RDP server thread
-# 5. Run the close race host test (tests/close_race)
+# 5. Build and run them again with the connectionless UDP server
+# 6. Run the close race host test (tests/close_race)
 #
 # Usage: ./run_functional_tests.sh [--deps-dir <path>] [--build-dir <path>]
 #
@@ -93,10 +94,23 @@ else
 fi
 
 ##############################################################################
-# Step 5: Host test of the idle close against the CSP router
+# Step 5: Build and run with the connectionless UDP server
 ##############################################################################
 
-echo -e "\n${BLUE}Step 5: Running the close race host test...${NC}"
+echo -e "\n${BLUE}Step 5: Building and running with the connectionless UDP server...${NC}"
+if TEST_UDP_CONN_LESS=ON BUILD_DIR="$BUILD_DIR-connless" DEPS_DIR="$DEPS_DIR" bash "$SCRIPT_DIR/build.sh" \
+    && BUILD_DIR="$BUILD_DIR-connless" bash "$SCRIPT_DIR/run_tests.sh"; then
+    echo -e "${GREEN}✓ Tests with the connectionless UDP server passed${NC}"
+else
+    echo -e "${RED}✗ Tests with the connectionless UDP server failed${NC}"
+    exit 1
+fi
+
+##############################################################################
+# Step 6: Host test of the idle close against the CSP router
+##############################################################################
+
+echo -e "\n${BLUE}Step 6: Running the close race host test...${NC}"
 if BUILD_DIR="$BUILD_DIR" DEPS_DIR="$DEPS_DIR" bash "$SCRIPT_DIR/run_close_race_test.sh"; then
     echo -e "${GREEN}✓ Close race test passed${NC}"
 else

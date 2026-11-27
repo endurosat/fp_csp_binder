@@ -84,6 +84,12 @@ if(NOT FP_CSP_BINDER_TEST_RDP)
 endif()
 message(STATUS "fp_csp_binder tests: RDP server thread ${FP_CSP_BINDER_TEST_RDP}")
 
+option(FP_CSP_BINDER_TEST_UDP_CONN_LESS "Build the tests with the connectionless UDP server" OFF)
+if(FP_CSP_BINDER_TEST_UDP_CONN_LESS)
+    target_compile_definitions(fp_csp_binder_test_cfg INTERFACE FP_CSP_BINDER_TEST_UDP_CONN_LESS)
+endif()
+message(STATUS "fp_csp_binder tests: connectionless UDP server ${FP_CSP_BINDER_TEST_UDP_CONN_LESS}")
+
 # Add the main fp_csp_binder library
 add_subdirectory(.. fp_csp_binder)
 

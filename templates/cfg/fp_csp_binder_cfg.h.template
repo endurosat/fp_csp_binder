@@ -33,6 +33,13 @@
  *  time. FP clients send one request per connection: 0 (close as soon as no packet waits) gives the
  *  shortest answer time. 50 if not defined. */
 #define CSP_FP_UDP_IDLE_CLOSE_MS (50)
+
+/** @brief Serve FP requests on UDP without connections. The UDP server thread receives each request on a
+ *  connectionless socket and answers it with the header a connection gives the reply: source port
+ *  CSP_FP_UDP_SERVER_PORT, the request's source as destination, the request's priority and flags. There is no
+ *  idle wait, so CSP_FP_UDP_IDLE_CLOSE_MS and CSP_FP_UDP_BACKLOG_CNT do not apply, and the answer time does not
+ *  depend on the time since the previous request. Off by default. */
+/* #define CSP_FP_UDP_CONN_LESS */
 #endif
 
 #ifdef ENABLE_RDP_THREAD

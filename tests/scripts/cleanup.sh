@@ -33,9 +33,10 @@ if [ -d "$BUILD_DIR" ]; then
     echo -e "${GREEN}✓${NC} Build directory removed"
 fi
 
-# Remove the build without the RDP server thread (run_functional_tests.sh, step 4) and the
-# close race test build of run_close_race_test.sh run on its own (./build-close-race)
-for extra_dir in "$BUILD_DIR-nordp" "$(dirname "$BUILD_DIR")/build-close-race"; do
+# Remove the builds without the RDP server thread and with the connectionless UDP server
+# (run_functional_tests.sh, steps 4 and 5) and the close race test build of run_close_race_test.sh
+# run on its own (./build-close-race)
+for extra_dir in "$BUILD_DIR-nordp" "$BUILD_DIR-connless" "$(dirname "$BUILD_DIR")/build-close-race"; do
     if [ -d "$extra_dir" ]; then
         echo "Removing build directory: $extra_dir"
         rm -rf "$extra_dir"

@@ -100,6 +100,7 @@ target_link_libraries(fp_csp_binder_deps INTERFACE my_rtos my_logger)
 | `ENABLE_UDP_THREAD`, `ENABLE_RDP_THREAD` | at least one | Start a UDP and/or an RDP server thread. The template enables UDP only; define `ENABLE_RDP_THREAD` if a client sends FP requests over RDP |
 | `CSP_FP_UDP_SERVER_PORT`, `CSP_FP_UDP_BACKLOG_CNT` | with UDP | CSP port and connection backlog of the UDP server |
 | `CSP_FP_RDP_SERVER_PORT`, `CSP_FP_RDP_BACKLOG_CNT` | with RDP | CSP port and connection backlog of the RDP server |
+| `CSP_FP_UDP_CONN_LESS` | no (off) | Serve FP requests on UDP without connections: the UDP server thread reads each request from a connectionless socket and answers it with the header a connection gives the reply (source port `CSP_FP_UDP_SERVER_PORT`, the request's source as destination, the request's priority and flags), so clients that match a reply on its source port work as before. There is no idle wait: `CSP_FP_UDP_IDLE_CLOSE_MS` and `CSP_FP_UDP_BACKLOG_CNT` do not apply. A request handler must send its reply before it returns; a later reply is dropped |
 | `CSP_FP_UDP_IDLE_CLOSE_MS`, `CSP_FP_RDP_IDLE_CLOSE_MS` | no (default 50) | Time in ms that a server thread keeps a connection open after its last packet. The thread serves one connection at a time, so a request on another connection waits up to this time. FP clients send one request per connection: 0 closes the connection as soon as no packet waits and gives the shortest answer time |
 | `FS_MAX_CSP_BUF_SZ_BYTES` | yes | FP response buffer size per server thread (template: `CSP_SERVICE_CFG_BUFFER_SZ`) |
 | `SERVER_THREAD_STACK_SZ`, `SERVER_THREAD_PRIO` | yes (read by the OS port) | Stack size and priority of the server threads. CMSIS-RTOS2: bytes and an `osPriority_t`; FreeRTOS: `StackType_t` words and a numeric priority |
@@ -204,12 +205,14 @@ The functional tests build the library on Linux together with `fp` and `csp-es` 
    not end the request early. T4, T5 and T7 check that each connection is closed exactly once and
    that the asynchronous callbacks run without the client-session lock. T6 checks that a server
    thread reports alive to the task monitor during a continuous stream of requests. T9 and T10
-   check that the session close frees a parked response once and never a stale `p_pending_pkt`.
+   check that the session close frees a parked response once and never a stale `p_pending_pkt`. T11
+   checks the header of the UDP server's reply, with a fixed source port and with a new one.
 3. **Close race test** (`tests/close_race`): a host unit test with the real server loop and the real
    csp-es router; a fake kernel puts the server's idle close at each step of the router's delivery
    of a new request, with an idle wait of 50 ms and of 0. The request must be dispatched exactly once.
 
-`run_functional_tests.sh` runs tests 1 and 2 with and without the RDP server thread, then test 3.
+`run_functional_tests.sh` runs tests 1 and 2 with and without the RDP server thread and with the
+connectionless UDP server, then test 3.
 
 Requirements: CMake 3.20 or later, GCC and G++ (the `fp` build and the close race test need a C++ compiler), make, git,
 pkg-config, CA certificates for the HTTPS clones, and the libzmq development package. libcjson is

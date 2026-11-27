@@ -7,6 +7,7 @@
 #include "fp_csp_binder_port.h"
 #include "csp_service_cfg.h"
 #include "csp/arch/csp_time.h"
+#include "csp/csp_id.h"
 #include "fp_config_user.h"
 #include "fp_disp.h"
 
@@ -60,6 +61,24 @@ static bool csp_fp_dispatch_rcvd_packet(csp_packet_t *p_pkt, fp_csp_binder_param
 
 /** @brief This function will be called by the FP service whenever there is a need for FP frame transmission */
 static bool fp_csp_binder_send(void *p_disp_ctx);
+
+/** @brief Log the FP ids of a request that a server thread received */
+static void csp_fp_trace_rx(const csp_server_cfg_t *p_server_cfg, const csp_packet_t *p_pkt);
+
+#if defined(ENABLE_UDP_THREAD) && defined(CSP_FP_UDP_CONN_LESS)
+/** @brief Serve FP requests on a connectionless socket; does not return
+ *  @param[in] p_server_cfg configuration of the server thread
+ */
+static void csp_fp_serve_conn_less(csp_server_cfg_t *const p_server_cfg);
+
+/** @brief Send the reply to the request that the connectionless UDP server dispatches
+ *  @param[in] p_packet reply; the function takes ownership
+ *
+ *  @retval true  the reply was given to the router
+ *  @retval false no request is in dispatch (a reply after the handler returned); the reply is dropped
+ */
+static bool csp_fp_send_conn_less_reply(csp_packet_t *p_packet);
+#endif
 
 /*
  ***************************************************************************************************
@@ -141,6 +160,14 @@ static bool csp_start_fp_server(csp_server_cfg_t *const p_server_cfg)
     BREAK_ASSERT(NULL != p_server_cfg);
 
     p_server_cfg->server_socket.opts = p_server_cfg->opts;
+
+#if defined(ENABLE_UDP_THREAD) && defined(CSP_FP_UDP_CONN_LESS)
+    // Set here, not in the server instance of the OS port file, so that the port file does not change
+    if (&udp_server_cfg == p_server_cfg)
+    {
+        p_server_cfg->server_socket.opts |= CSP_SO_CONN_LESS;
+    }
+#endif
 
     int32_t csp_res = csp_bind(&p_server_cfg->server_socket,
                                p_server_cfg->listen_port);
@@ -249,6 +276,13 @@ void fp_csp_binder_rx_thread_func(void *p_args)
 
     CRIT_ASSERT(NULL != p_server_cfg);
 
+#if defined(ENABLE_UDP_THREAD) && defined(CSP_FP_UDP_CONN_LESS)
+    if (0U != (p_server_cfg->server_socket.opts & CSP_SO_CONN_LESS))
+    {
+        csp_fp_serve_conn_less(p_server_cfg);
+    }
+#endif
+
     while (true)
     {
         // Report to task monitor that this thread is alive
@@ -268,14 +302,7 @@ void fp_csp_binder_rx_thread_func(void *p_args)
             {
                 while (NULL != (p_rpacket = csp_read(p_server_cfg->csp_params.p_active_conn, p_server_cfg->idle_close_ms)))
                 {
-                    /* Log the FP cmd_id so a request can be matched RX->TX across the trace. */
-                    uint16_t rx_if;
-                    uint32_t rx_fn;
-                    uint16_t rx_cmd;
-                    fp_diag_ids(p_rpacket, &rx_if, &rx_fn, &rx_cmd);
-                    ES_TRACE_INFO("[%s] RX %s len=%u iface=%u func=0x%08lx cmd_id=%u",
-                                  p_server_cfg->p_cfg_name, fp_diag_kind(p_rpacket), p_rpacket->length,
-                                  (unsigned)rx_if, (unsigned long)rx_fn, (unsigned)rx_cmd);
+                    csp_fp_trace_rx(p_server_cfg, p_rpacket);
 
                     csp_fp_dispatch_rcvd_packet(p_rpacket, &p_server_cfg->csp_params);
 
@@ -288,6 +315,82 @@ void fp_csp_binder_rx_thread_func(void *p_args)
         }
     }
 }
+
+static void csp_fp_trace_rx(const csp_server_cfg_t *p_server_cfg, const csp_packet_t *p_pkt)
+{
+    /* Log the FP cmd_id so a request can be matched RX->TX across the trace. */
+    uint16_t rx_if;
+    uint32_t rx_fn;
+    uint16_t rx_cmd;
+    fp_diag_ids(p_pkt, &rx_if, &rx_fn, &rx_cmd);
+    ES_TRACE_INFO("[%s] RX %s len=%u iface=%u func=0x%08lx cmd_id=%u",
+                  p_server_cfg->p_cfg_name, fp_diag_kind(p_pkt), p_pkt->length,
+                  (unsigned)rx_if, (unsigned long)rx_fn, (unsigned)rx_cmd);
+}
+
+#if defined(ENABLE_UDP_THREAD) && defined(CSP_FP_UDP_CONN_LESS)
+static void csp_fp_serve_conn_less(csp_server_cfg_t *const p_server_cfg)
+{
+    // Each request is read from the socket queue and answered on its own: no connection is opened, held for
+    // an idle time or closed, so a request never waits for the idle time of another
+    while (true)
+    {
+        TASK_MONITOR_ALIVE_INDICATION(p_server_cfg->task_mon_id);
+
+        csp_packet_t *p_rpacket = csp_recvfrom(&p_server_cfg->server_socket, 30000);
+
+        if (NULL != p_rpacket)
+        {
+            csp_fp_trace_rx(p_server_cfg, p_rpacket);
+
+            // Keep the header: the dispatch frees the request when the handler returns. The handler answers within
+            // the dispatch; a reply after it finds no open request and is dropped, so that it cannot go to the
+            // sender of a later request
+            p_server_cfg->conn_less_req_id   = p_rpacket->id;
+            p_server_cfg->conn_less_req_open = true;
+
+            csp_fp_dispatch_rcvd_packet(p_rpacket, &p_server_cfg->csp_params);
+
+            p_server_cfg->conn_less_req_open = false;
+        }
+    }
+}
+
+static bool csp_fp_send_conn_less_reply(csp_packet_t *p_packet)
+{
+    const csp_id_t *const p_req = &udp_server_cfg.conn_less_req_id;
+
+    if (!udp_server_cfg.conn_less_req_open)
+    {
+        ES_TRACE_ERROR("[%s] reply after the request handler returned: dropped", udp_server_cfg.p_cfg_name);
+        csp_buffer_free(p_packet);
+
+        return false;
+    }
+
+    uint16_t tx_if;
+    uint32_t tx_fn;
+    uint16_t tx_cmd;
+    uint16_t tx_len = p_packet->length;
+    const char *const p_tx_kind = fp_diag_kind(p_packet);
+    fp_diag_ids(p_packet, &tx_if, &tx_fn, &tx_cmd);
+
+    // The header that a connection gives the reply (csp-es, csp_route.c): the request's priority and flags, the
+    // request's destination as source, and the two ports swapped, so the reply comes from the server port. Clients
+    // match a reply on that port. A request to the broadcast address is answered from the address of the outgoing
+    // interface, as csp_sendto_reply() does
+    p_packet->id.flags = p_req->flags;
+    p_packet->id.src   = (p_req->dst != csp_id_get_max_nodeid()) ? p_req->dst : 0U;
+
+    csp_sendto(p_req->pri, p_req->src, p_req->sport, p_req->dport, CSP_O_SAME, p_packet);
+
+    ES_TRACE_INFO("TX %s len=%u iface=%u func=0x%08lx cmd_id=%u -> %u:%u",
+                  p_tx_kind, (unsigned)tx_len, (unsigned)tx_if, (unsigned long)tx_fn, (unsigned)tx_cmd,
+                  (unsigned)p_req->src, (unsigned)p_req->sport);
+
+    return true;
+}
+#endif
 
 static bool fp_csp_binder_send(void *p_disp_ctx)
 {
@@ -314,6 +417,15 @@ static bool fp_csp_binder_send(void *p_disp_ctx)
 
         (void)memcpy(p_packet->data, p_ctx->p_data, (size_t)p_packet->length);
     }
+
+#if defined(ENABLE_UDP_THREAD) && defined(CSP_FP_UDP_CONN_LESS)
+    // Reply of the connectionless UDP server: recognised by its own parameters, which the server thread owns, and
+    // not by a field that a caller of the client functions could leave unset
+    if (&udp_server_cfg.csp_params == p_csp_params)
+    {
+        return csp_fp_send_conn_less_reply(p_packet);
+    }
+#endif
 
     // Broadcast path: no connection was established (broadcasts are connectionless)
     if (NULL == p_csp_params->p_active_conn)

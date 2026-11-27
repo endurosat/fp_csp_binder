@@ -21,6 +21,9 @@
  *      does not free what the stale field points to
  * T10 — a session closed while a response is still parked frees that response once and closes
  *      its connection once
+ * T11 — the UDP server's reply has the header a client matches it on (source port = server port,
+ *      ports and addresses swapped, the request's priority and CRC32 flag), with a fixed source
+ *      port and with a new source port per request; same header with and without connections
  */
 
 #include <stdio.h>
@@ -1114,10 +1117,15 @@ static int run_stream_alive_test(const char *name)
 
     int fail = 0;
 
-    if (1 != accepts)
+#ifdef CSP_FP_UDP_CONN_LESS
+    const int expected_accepts = 0; /* the connectionless server reads each request from its socket */
+#else
+    const int expected_accepts = 1; /* the stream stays on one connection */
+#endif
+    if (expected_accepts != accepts)
     {
-        printf("[ADV] %s FAIL: server accepted %d connection(s) (expected 1: the stream must stay on one)\n",
-               name, accepts);
+        printf("[ADV] %s FAIL: server accepted %d connection(s) (expected %d)\n",
+               name, accepts, expected_accepts);
         fail = 1;
     }
     /* Loopback loses no packet: a few may still be in the queue when the counters are read */
@@ -1612,6 +1620,141 @@ static int init_system(void)
     return 0;
 }
 
+/* -----------------------------------------------------------------------
+ * T11: the header of the UDP server's reply.
+ * A client matches a reply on its header, some clients on the source port alone. The connection
+ * server and the connectionless server must give the same header: source port = the server port,
+ * destination port = the request's source port, source and destination swapped, the request's
+ * priority and the CRC32 flag. Two requests go back to back on one connection (one source port) and
+ * one goes on a new connection (a new source port). The request's priority is not
+ * the default one, so a reply with a default priority fails.
+ * Returns 0 on PASS, non-zero on FAIL.
+ * ----------------------------------------------------------------------- */
+#define T11_PRIO               (CSP_PRIO_HIGH)
+
+static int t11_send_req(csp_conn_t *conn, uint16_t cmd_id)
+{
+    csp_packet_t *p_pkt = csp_buffer_get(sizeof(fp_msg_hdr_t));
+    if (NULL == p_pkt)
+    {
+        return 1;
+    }
+
+    fp_msg_hdr_t *p_hdr = (fp_msg_hdr_t *)p_pkt->data;
+    memset(p_hdr, 0, sizeof(fp_msg_hdr_t));
+    p_hdr->iface_id = TEST_IFACE_ID;
+    p_hdr->cmd_id   = cmd_id;
+    fp_proto_set_function_type(p_hdr, TEST_FUNC_ID, FP_FRAME_TYPE_REQ);
+    p_pkt->length = (uint16_t)sizeof(fp_msg_hdr_t);
+
+    csp_send(conn, p_pkt); /* frees the packet */
+    return 0;
+}
+
+static int t11_check_reply(const char *name, csp_conn_t *conn, uint16_t cmd_id)
+{
+    csp_packet_t *p_rsp = csp_read(conn, REQUEST_TIMEOUT_MS);
+    if (NULL == p_rsp)
+    {
+        printf("[ADV] %s FAIL: no reply to cmd_id=%u\n", name, (unsigned)cmd_id);
+        return 1;
+    }
+
+    /* csp_conn_dport() is the destination port of the incoming header: the client's own port */
+    const unsigned client_sport = (unsigned)csp_conn_dport(conn);
+    printf("[ADV] %s: reply cmd_id=%u src=%u:%u dst=%u:%u pri=%u flags=0x%02x (client port %u)\n",
+           name, (unsigned)((const fp_msg_hdr_t *)p_rsp->data)->cmd_id,
+           (unsigned)p_rsp->id.src, (unsigned)p_rsp->id.sport, (unsigned)p_rsp->id.dst,
+           (unsigned)p_rsp->id.dport, (unsigned)p_rsp->id.pri, (unsigned)p_rsp->id.flags, client_sport);
+
+    int fail = 0;
+
+    if ((p_rsp->length < sizeof(fp_msg_hdr_t)) || (((const fp_msg_hdr_t *)p_rsp->data)->cmd_id != cmd_id))
+    {
+        printf("[ADV] %s FAIL: reply is not the answer to cmd_id=%u\n", name, (unsigned)cmd_id);
+        fail = 1;
+    }
+    if (p_rsp->id.sport != TEST_SERVER_PORT)
+    {
+        printf("[ADV] %s FAIL: source port %u, expected the server port %u\n",
+               name, (unsigned)p_rsp->id.sport, (unsigned)TEST_SERVER_PORT);
+        fail = 1;
+    }
+    if (p_rsp->id.dport != client_sport)
+    {
+        printf("[ADV] %s FAIL: destination port %u, expected the request's source port %u\n",
+               name, (unsigned)p_rsp->id.dport, client_sport);
+        fail = 1;
+    }
+    if ((p_rsp->id.src != TEST_SERVER_NODE) || (p_rsp->id.dst != TEST_CLIENT_NODE))
+    {
+        printf("[ADV] %s FAIL: addresses %u -> %u, expected %u -> %u\n", name, (unsigned)p_rsp->id.src,
+               (unsigned)p_rsp->id.dst, (unsigned)TEST_SERVER_NODE, (unsigned)TEST_CLIENT_NODE);
+        fail = 1;
+    }
+    if (p_rsp->id.pri != T11_PRIO)
+    {
+        printf("[ADV] %s FAIL: priority %u, expected the request's priority %u\n",
+               name, (unsigned)p_rsp->id.pri, (unsigned)T11_PRIO);
+        fail = 1;
+    }
+    if (0U == (p_rsp->id.flags & CSP_FCRC32))
+    {
+        printf("[ADV] %s FAIL: no CRC32 flag\n", name);
+        fail = 1;
+    }
+
+    csp_buffer_free(p_rsp);
+    return fail;
+}
+
+static int run_reply_header_test(const char *name)
+{
+    printf("\n[ADV] === %s ===\n", name);
+
+    int fail = 0;
+
+    /* One source port: two requests back to back on one connection */
+    csp_conn_t *conn = csp_connect(T11_PRIO, TEST_SERVER_NODE, TEST_SERVER_PORT, REQUEST_TIMEOUT_MS, CSP_O_CRC32);
+    if (NULL == conn)
+    {
+        printf("[ADV] %s FAIL: csp_connect failed\n", name);
+        return 1;
+    }
+    fail |= t11_send_req(conn, 1101U);
+    fail |= t11_send_req(conn, 1102U);
+    fail |= t11_check_reply(name, conn, 1101U);
+    fail |= t11_check_reply(name, conn, 1102U);
+    const int first_sport = csp_conn_dport(conn);
+    csp_close(conn);
+
+    /* A new source port: a new connection */
+    conn = csp_connect(T11_PRIO, TEST_SERVER_NODE, TEST_SERVER_PORT, REQUEST_TIMEOUT_MS, CSP_O_CRC32);
+    if (NULL == conn)
+    {
+        printf("[ADV] %s FAIL: second csp_connect failed\n", name);
+        return 1;
+    }
+    if (csp_conn_dport(conn) == first_sport)
+    {
+        printf("[ADV] %s FAIL: the second connection has the same source port %d\n", name, first_sport);
+        fail = 1;
+    }
+    fail |= t11_send_req(conn, 1103U);
+    fail |= t11_check_reply(name, conn, 1103U);
+    csp_close(conn);
+
+    /* Let the server thread time out and close its side before the process ends. */
+    usleep(4U * SERVER_REPLY_HOLD_MS * 1000U);
+
+    if (0 == fail)
+    {
+        printf("[ADV] %s PASS\n", name);
+    }
+
+    return fail;
+}
+
 int main(void)
 {
     printf("[ADV] Adversarial test starting...\n");
@@ -1639,6 +1782,7 @@ int main(void)
     failures += run_async_stray_test("T8 (async stray frame from the addressed node: kept, freed, reply delivered once)");
     failures += run_sync_unset_pending_test("T9 (sync request with params set field by field: stale pending packet not freed)");
     failures += run_close_parked_test("T10 (session closed with a response still parked: response freed once)");
+    failures += run_reply_header_test("T11 (reply header of the UDP server: fixed and new source port)");
 
     if (failures > 0)
     {

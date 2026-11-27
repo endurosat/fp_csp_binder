@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is 50, also for a configuration copied from an earlier template. With 0, a request on another
   connection no longer waits for the previous connection's idle time. The close race test also runs
   with 0.
+- `CSP_FP_UDP_CONN_LESS` in `fp_csp_binder_cfg.h` (off in the template): the UDP server thread
+  serves FP requests without connections. It reads each request from a connectionless socket and
+  answers it with the header a connection gives the reply (source port 12, the request's source as
+  destination, the request's priority and flags), so clients that match a reply on its source port
+  work as before. No request waits for the idle time of another. A request handler must send its
+  reply before it returns.
+- Functional test T11: the header of the UDP server's reply, with a fixed and with a new source
+  port. The functional tests also run with the connectionless UDP server
+  (`FP_CSP_BINDER_TEST_UDP_CONN_LESS`).
 - Host unit test `tests/close_race` (Catch2): the real server loop and the real csp-es router and
   connection code on a fake kernel, which puts the server's idle close at each step of the router's
   delivery of a new request. The request must be dispatched exactly once.

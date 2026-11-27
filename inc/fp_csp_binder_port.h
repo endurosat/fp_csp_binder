@@ -113,6 +113,8 @@ typedef struct
     const char            *p_thread_name;                                                    /**< name of the server thread */
     uint16_t               task_mon_id;                                                      /**< task monitor ID for this thread */
     uint32_t               idle_close_ms;                                                    /**< time (ms) a connection stays open after its last packet; set by fp_csp_binder_start() */
+    csp_id_t               conn_less_req_id;                                                 /**< connectionless server: header of the request in dispatch */
+    bool                   conn_less_req_open;                                               /**< connectionless server: a request is in dispatch, so its reply can be sent */
     uint8_t                fp_resp_buf[FS_MAX_CSP_BUF_SZ_BYTES] __attribute__((aligned(4))); /**< FP response buffer storage */
 
     /* --- OS-specific fields (defined by fp_csp_binder_os.h) --- */

@@ -31,6 +31,12 @@
 
 /** @brief Time (ms) that the UDP server keeps a connection open after its last packet */
 #define CSP_FP_UDP_IDLE_CLOSE_MS (50)
+
+/** @brief Serve FP requests on UDP without connections: only in the build with
+ *  -DFP_CSP_BINDER_TEST_UDP_CONN_LESS=ON, which defines FP_CSP_BINDER_TEST_UDP_CONN_LESS */
+#ifdef FP_CSP_BINDER_TEST_UDP_CONN_LESS
+#define CSP_FP_UDP_CONN_LESS
+#endif
 #endif
 
 #ifdef ENABLE_RDP_THREAD

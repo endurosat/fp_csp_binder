@@ -58,6 +58,11 @@ static int check_monitor_init(void)
 #else
     printf("[CLIENT] RDP server thread: disabled\n");
 #endif
+#ifdef CSP_FP_UDP_CONN_LESS
+    printf("[CLIENT] UDP server: connectionless\n");
+#else
+    printf("[CLIENT] UDP server: connections\n");
+#endif
 
     for (unsigned id = 0U; id < MONITOR_ID_CNT; id++)
     {

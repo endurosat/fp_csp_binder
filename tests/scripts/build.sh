@@ -13,6 +13,7 @@
 #   BUILD_DIR: Build directory (default: ./build)
 #   DEPS_DIR: Dependencies directory (default: ./deps)
 #   TEST_RDP: ON (default) builds the RDP server thread; OFF builds without it
+#   TEST_UDP_CONN_LESS: OFF (default) builds the UDP server with connections; ON builds it connectionless
 ##############################################################################
 
 set -e
@@ -52,6 +53,7 @@ cmake \
     -DCMAKE_BUILD_TYPE=Debug \
     -DCMAKE_PREFIX_PATH="$DEPS_DIR" \
     -DFP_CSP_BINDER_TEST_RDP="${TEST_RDP:-ON}" \
+    -DFP_CSP_BINDER_TEST_UDP_CONN_LESS="${TEST_UDP_CONN_LESS:-OFF}" \
     "$PROJECT_ROOT/tests"
 
 # Build
