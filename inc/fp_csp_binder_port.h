@@ -68,6 +68,25 @@
 
 /*
  ***************************************************************************************************
+ * CONFIGURATION DEFAULTS
+ * For a project configuration (fp_csp_binder_cfg.h) that was copied from an earlier template.
+ ***************************************************************************************************
+ */
+
+/** @brief Time (ms) that the UDP server thread keeps a connection open after its last packet.
+ *  Default: 50, the fixed wait of the releases before it was configurable. */
+#ifndef CSP_FP_UDP_IDLE_CLOSE_MS
+#define CSP_FP_UDP_IDLE_CLOSE_MS (50U)
+#endif
+
+/** @brief Time (ms) that the RDP server thread keeps a connection open after its last packet.
+ *  Default: 50, the fixed wait of the releases before it was configurable. */
+#ifndef CSP_FP_RDP_IDLE_CLOSE_MS
+#define CSP_FP_RDP_IDLE_CLOSE_MS (50U)
+#endif
+
+/*
+ ***************************************************************************************************
  * INTERNAL TYPES
  ***************************************************************************************************
  */
@@ -93,6 +112,7 @@ typedef struct
     const size_t           backlog_cnt;                                                      /**< max number of connection instances to reserve */
     const char            *p_thread_name;                                                    /**< name of the server thread */
     uint16_t               task_mon_id;                                                      /**< task monitor ID for this thread */
+    uint32_t               idle_close_ms;                                                    /**< time (ms) a connection stays open after its last packet; set by fp_csp_binder_start() */
     uint8_t                fp_resp_buf[FS_MAX_CSP_BUF_SZ_BYTES] __attribute__((aligned(4))); /**< FP response buffer storage */
 
     /* --- OS-specific fields (defined by fp_csp_binder_os.h) --- */

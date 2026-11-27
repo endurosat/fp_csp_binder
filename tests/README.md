@@ -119,7 +119,7 @@ the `p_pending_pkt` field:
   within 500 ms. An application pool frees its slot in fp's release handler (see T7), not by
   checking this field.
 - **T6, server alive indication**: 200 requests, 10 ms apart, on one connection keep the UDP server
-  thread in its 50 ms read loop for 2 s. The thread must give the task monitor one alive indication
+  thread in its read loop (50 ms idle wait in the test configuration) for 2 s. The thread must give the task monitor one alive indication
   per handled packet. The test counts the indications through the hook that
   `TASK_MONITOR_ALIVE_INDICATION` calls in `config/fp_csp_binder_cfg.h`.
 - **T7, asynchronous callbacks without the lock** (T7a reply, T7b timeout): the response handler
@@ -140,8 +140,8 @@ the `p_pending_pkt` field:
 
 A host unit test with the real binder server loop and the real csp-es router and connection code;
 a fake kernel (coroutines, virtual time, scripted preemption) replaces the OS. A client sends two
-requests from the same source port. The second one arrives when the server's 50 ms read times
-out, and the test puts the server's close at each OS call of the router, and the router's
+requests from the same source port. The second one arrives when the server's read times out
+after the idle wait (`CSP_FP_UDP_IDLE_CLOSE_MS`, run with 50 ms and with 0), and the test puts the server's close at each OS call of the router, and the router's
 delivery at each OS call of the server. The server must dispatch both requests exactly once, and no
 CSP buffer or connection may stay in use. It needs Catch2 3: an installed one, or CMake fetches it
 from GitHub at configure time, which needs network access.

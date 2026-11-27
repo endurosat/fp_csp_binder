@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `CSP_FP_UDP_IDLE_CLOSE_MS` and `CSP_FP_RDP_IDLE_CLOSE_MS` in `fp_csp_binder_cfg.h`: the time a
+  server thread keeps a connection open after its last packet (before, a fixed 50 ms). The default
+  is 50, also for a configuration copied from an earlier template. With 0, a request on another
+  connection no longer waits for the previous connection's idle time. The close race test also runs
+  with 0.
 - Host unit test `tests/close_race` (Catch2): the real server loop and the real csp-es router and
   connection code on a fake kernel, which puts the server's idle close at each step of the router's
   delivery of a new request. The request must be dispatched exactly once.

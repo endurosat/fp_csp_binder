@@ -92,14 +92,18 @@ bool fp_csp_binder_start(void)
     TASK_MONITOR_INIT(TASK_ID_RDP);
 #endif
 
+    // The idle wait comes from the project configuration, not from the server instances of the OS port file:
+    // a port file copied from an earlier template does not set it
 #ifdef ENABLE_UDP_THREAD
-    server_thread_res = csp_start_fp_server(&udp_server_cfg);
+    udp_server_cfg.idle_close_ms = CSP_FP_UDP_IDLE_CLOSE_MS;
+    server_thread_res            = csp_start_fp_server(&udp_server_cfg);
 #else
     server_thread_res = true;
 #endif
 
 #ifdef ENABLE_RDP_THREAD
-    server_thread_res = server_thread_res && csp_start_fp_server(&rdp_server_cfg) && server_thread_res;
+    rdp_server_cfg.idle_close_ms = CSP_FP_RDP_IDLE_CLOSE_MS;
+    server_thread_res            = server_thread_res && csp_start_fp_server(&rdp_server_cfg) && server_thread_res;
 #endif
 
     return server_thread_res;
@@ -255,14 +259,14 @@ void fp_csp_binder_rx_thread_func(void *p_args)
 
         if (NULL != p_server_cfg->csp_params.p_active_conn)
         {
-            // Serve the connection until it is idle for 50 ms, then close it, but only if no request waits.
+            // Serve the connection until it is idle for idle_close_ms, then close it, but only if no request waits.
             // The client can send its next request on the same connection just after the last read timed
             // out; csp_close() would discard that request. csp_close_if_idle() keeps the connection open
             // while a request waits (it is read in the next pass), and a request that comes after the
             // close goes to a new connection.
             do
             {
-                while (NULL != (p_rpacket = csp_read(p_server_cfg->csp_params.p_active_conn, 50)))
+                while (NULL != (p_rpacket = csp_read(p_server_cfg->csp_params.p_active_conn, p_server_cfg->idle_close_ms)))
                 {
                     /* Log the FP cmd_id so a request can be matched RX->TX across the trace. */
                     uint16_t rx_if;

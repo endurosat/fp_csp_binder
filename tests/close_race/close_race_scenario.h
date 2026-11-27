@@ -10,14 +10,15 @@
  * Real code under test: fp_csp_binder_rx_thread_func() (FP UDP server task) and csp_route_work()
  * (CSP router task) with the real libcsp connection code. The fake kernel runs the two tasks.
  *
- *  t = 10 ms      request 1 arrives. The router makes connection X, the server reads and dispatches it.
- *                 The server then waits up to 50 ms for the next packet on X (csp_read(X, 50)).
- *  t = t_req2     request 2 arrives on the same 4-tuple (src, sport, dport) as request 1.
- *  t = 60 ms      the 50 ms read of the server times out: the server closes X.
+ *  t = 10 ms          request 1 arrives. The router makes connection X, the server reads and dispatches
+ *                     it. The server then waits up to idle_ms for the next packet on X
+ *                     (csp_read(X, idle_ms), CSP_FP_UDP_IDLE_CLOSE_MS).
+ *  t = t_req2         request 2 arrives on the same 4-tuple (src, sport, dport) as request 1.
+ *  t = 10 + idle_ms   the read of the server times out: the server closes X.
  *
- * With t_req2 = 60 both tasks become ready on the same tick. "order" selects which task runs
- * first, and preempt_at selects the OS call of that task at which the other task takes the CPU
- * (0 = no preemption).
+ * With t_req2 = 10 + idle_ms both tasks become ready on the same tick. "order" selects which task
+ * runs first, and preempt_at selects the OS call of that task at which the other task takes the CPU
+ * (0 = no preemption). With idle_ms = 0 the close follows request 1 on the tick it arrives.
  */
 
 #ifndef CLOSE_RACE_SCENARIO_H
@@ -30,8 +31,10 @@
 extern "C" {
 #endif
 
-#define CLOSE_RACE_T_REQ1_MS      (10U)
-#define CLOSE_RACE_T_IDLE_CLOSE_MS (CLOSE_RACE_T_REQ1_MS + 50U) /**< the server read of 50 ms times out here */
+#define CLOSE_RACE_T_REQ1_MS (10U)
+
+/** @brief Time at which the server read times out after request 1, for an idle wait of idle_ms */
+#define CLOSE_RACE_T_IDLE_CLOSE_MS(idle_ms) (CLOSE_RACE_T_REQ1_MS + (idle_ms))
 
 typedef enum
 {
@@ -49,7 +52,8 @@ typedef struct
     const char *p_trace;        /**< OS calls of both tasks from t_req2 (fake kernel trace) */
 } close_race_result_t;
 
-void close_race_run(uint32_t t_req2_ms, close_race_order_t order, unsigned preempt_at, close_race_result_t *p_res);
+void close_race_run(uint32_t idle_ms, uint32_t t_req2_ms, close_race_order_t order, unsigned preempt_at,
+                    close_race_result_t *p_res);
 
 #ifdef __cplusplus
 }

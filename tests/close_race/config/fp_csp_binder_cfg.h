@@ -19,6 +19,11 @@
 #define CSP_FP_UDP_SERVER_PORT  (12)
 #define CSP_FP_UDP_BACKLOG_CNT  (5)
 
+/* The idle wait of each run: close_race_run() sets it before it starts the server */
+#include <stdint.h>
+extern uint32_t close_race_idle_close_ms;
+#define CSP_FP_UDP_IDLE_CLOSE_MS (close_race_idle_close_ms)
+
 #define TASK_ID_UDP (0)
 #define TASK_ID_RDP (1)
 

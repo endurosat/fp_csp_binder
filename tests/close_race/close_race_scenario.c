@@ -22,6 +22,8 @@
 
 #define CLOSE_RACE_REQ_LEN (9U) /* length of a short FP request */
 
+uint32_t close_race_idle_close_ms = 50U; /* CSP_FP_UDP_IDLE_CLOSE_MS of the test configuration */
+
 static void router_task(void *arg)
 {
     (void)arg;
@@ -76,8 +78,11 @@ static void reset_csp(void)
     }
 }
 
-void close_race_run(uint32_t t_req2_ms, close_race_order_t order, unsigned preempt_at, close_race_result_t *p_res)
+void close_race_run(uint32_t idle_ms, uint32_t t_req2_ms, close_race_order_t order, unsigned preempt_at,
+                    close_race_result_t *p_res)
 {
+    close_race_idle_close_ms = idle_ms;
+
     fk_reset();
     fake_fp_reset();
     reset_csp();

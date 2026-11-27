@@ -28,6 +28,9 @@
 
 /** @brief Max number of UDP connections allocated for FP communication */
 #define CSP_FP_UDP_BACKLOG_CNT (5)
+
+/** @brief Time (ms) that the UDP server keeps a connection open after its last packet */
+#define CSP_FP_UDP_IDLE_CLOSE_MS (50)
 #endif
 
 #ifdef ENABLE_RDP_THREAD
@@ -36,6 +39,9 @@
 
 /** @brief Max number of RDP connections allocated for FP communication */
 #define CSP_FP_RDP_BACKLOG_CNT (2)
+
+/** @brief Time (ms) that the RDP server keeps a connection open after its last packet */
+#define CSP_FP_RDP_IDLE_CLOSE_MS (50)
 #endif
 
 /** @brief Number of stack bytes reserved for each server thread */
