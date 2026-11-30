@@ -50,7 +50,7 @@ cd tests/scripts
 ```
 tests/
 ├── README.md                          # This file
-├── CMakeLists.txt                     # Test build configuration (FP_CSP_BINDER_TEST_RDP=OFF: no RDP thread)
+├── CMakeLists.txt                     # Test build configuration (FP_CSP_BINDER_TEST_RDP=OFF: no RDP thread; FP_CSP_BINDER_TEST_UDP_CONN_LESS=ON: connectionless UDP server)
 ├── close_race/                        # Host unit test of the idle close against the CSP router (Catch2)
 ├── config/
 │   ├── fp_csp_binder_cfg.h            # Linux test configuration (also defines the assertions)
@@ -70,7 +70,7 @@ tests/
     ├── build.sh                       # Configures and builds with CMake
     ├── run_tests.sh                   # Runs the tests
     ├── run_close_race_test.sh         # Builds and runs the close race host test
-    └── cleanup.sh                     # Removes the build directories, including the no-RDP and close race builds (and the dependencies with --all)
+    └── cleanup.sh                     # Removes the build directories, including the no-RDP, connectionless and close race builds (and the dependencies with --all)
 ```
 
 ## Test Configuration
@@ -107,7 +107,8 @@ Runs an FP server and client in one process over the CSP loopback interface (no 
 T1–T3 and T8 each inject one stray CSP frame while a request is waiting; T4, T5 and T7 check how
 connections are closed and that the asynchronous callbacks run without the client-session lock;
 T6 checks the alive indications of a server thread; T9 and T10 check how the session close handles
-the `p_pending_pkt` field; T11 checks the header of the UDP server's reply:
+the `p_pending_pkt` field; T11 checks the header of the UDP server's reply, and T12 an RDP packet
+on the port of the connectionless UDP server:
 
 - **T1, synchronous spoofing**: a frame from another node must not be accepted as the response.
 - **T2, synchronous stray frame**: a frame with a wrong command ID must not end the wait; the
@@ -121,7 +122,8 @@ the `p_pending_pkt` field; T11 checks the header of the UDP server's reply:
   within 500 ms. An application pool frees its slot in fp's release handler (see T7), not by
   checking this field.
 - **T6, server alive indication**: 200 requests, 10 ms apart, on one connection keep the UDP server
-  thread in its read loop (50 ms idle wait in the test configuration) for 2 s. The thread must give
+  thread busy for 2 s (in its read loop with the 50 ms idle wait of the connection build, in its
+  receive loop in the connectionless build). The thread must give
   the task monitor one alive indication per handled packet. The test counts the indications through
   the hook that `TASK_MONITOR_ALIVE_INDICATION` calls in `config/fp_csp_binder_cfg.h`. The server
   accepts one connection for the stream, or none in the connectionless build.
@@ -143,14 +145,21 @@ the `p_pending_pkt` field; T11 checks the header of the UDP server's reply:
   priority that is not the default. Each reply must come from the server port 12 to the request's
   source port, with the request's priority and the CRC32 flag. It runs in all three builds, so the
   reply of the connectionless server is checked against the same expectations as a connection's.
+  Client and server are both node 0 on the loopback interface, so T11 cannot tell a source address
+  from a destination address; the hardware test checks the addresses.
+- **T12, RDP packet on the connectionless UDP server port** (connectionless build only): a valid FP
+  request with the RDP flag, sent to the UDP server port from a connectionless client port, must get
+  no reply (the server drops it); the same request without the flag must be answered.
 
 ### Test 3: Close race (`close_race/`)
 
 A host unit test with the real binder server loop and the real csp-es router and connection code;
 a fake kernel (coroutines, virtual time, scripted preemption) replaces the OS. A client sends two
-requests from the same source port. The second one arrives when the server's read times out
-after the idle wait (`CSP_FP_UDP_IDLE_CLOSE_MS`, run with 50 ms and with 0), and the test puts the server's close at each OS call of the router, and the router's
-delivery at each OS call of the server. The server must dispatch both requests exactly once, and no
+requests from the same source port. The second one arrives on the tick on which the server's read
+times out after the idle wait (`CSP_FP_UDP_IDLE_CLOSE_MS`); the test runs with 50 ms and with 0, and
+with 0 the handler of the first request takes 1 ms so that both tasks are ready on that tick. The
+test puts the server's close at each OS call of the router, and the router's delivery at each OS
+call of the server, and checks that the chosen task really runs first. The server must dispatch both requests exactly once, and no
 CSP buffer or connection may stay in use. It needs Catch2 3: an installed one, or CMake fetches it
 from GitHub at configure time, which needs network access.
 
@@ -173,6 +182,9 @@ System dependencies (checked, not installed, by the scripts):
 
 ## Environment Variables
 
+- `TEST_RDP`: `ON` (default) or `OFF`; `build.sh` builds without the RDP server thread with `OFF`.
+- `TEST_UDP_CONN_LESS`: `OFF` (default) or `ON`; `build.sh` builds the UDP server connectionless
+  with `ON`.
 - `CSP_ES_VERSION`, `FP_VERSION`: release tags to clone (defaults: `1.5.0` and `1.5.1`). A
   dependency that is already cloned is reused, so remove the dependencies directory after changing
   a version.

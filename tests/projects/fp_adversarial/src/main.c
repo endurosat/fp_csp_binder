@@ -24,6 +24,8 @@
  * T11 — the UDP server's reply has the header a client matches it on (source port = server port,
  *      ports and addresses swapped, the request's priority and CRC32 flag), with a fixed source
  *      port and with a new source port per request; same header with and without connections
+ * T12 — connectionless build only: a packet with the RDP flag on the UDP server port is not
+ *      dispatched as an FP request; the same request without the flag is answered
  */
 
 #include <stdio.h>
@@ -1056,12 +1058,14 @@ static int run_async_close_case(const char *name, uint8_t dport, uint32_t timeou
 
 /* -----------------------------------------------------------------------
  * T6: the server thread must report alive while it serves a continuous stream.
- * All requests go out on one client connection (one source port), so the server
- * accepts one connection and every request arrives within the 50 ms timeout of
- * its csp_read loop: the thread does not return to csp_accept during the stream.
+ * All requests go out on one client connection (one source port). The connection
+ * server accepts one connection and every request arrives within the 50 ms timeout
+ * of its csp_read loop: the thread does not return to csp_accept during the stream.
  * It must give one alive indication per handled packet; with an indication only
  * before csp_accept the count does not move and the task monitor of the host
- * project resets the system.
+ * project resets the system. The connectionless server has no nested loop: it
+ * reports once per request at the top of its csp_recvfrom loop, so in that build
+ * the test checks only that the count keeps up with the stream.
  * Returns 0 on PASS, non-zero on FAIL.
  * ----------------------------------------------------------------------- */
 #define T6_STREAM_GAP_MS       (10U)   /* well below the 50 ms read timeout of the server */
@@ -1078,7 +1082,8 @@ static int run_stream_alive_test(const char *name)
         return 1;
     }
 
-    /* The server thread is idle in csp_accept here: the earlier tests waited for it to close. */
+    /* The server thread is idle here (in csp_accept, or in csp_recvfrom in the connectionless build):
+     * the earlier tests waited for it to close. */
     atomic_store(&g_t6_handled_cnt, 0);
     const int      accepts_before = atomic_load(&g_accept_cnt);
     const unsigned alive_before   = atomic_load(&g_alive_cnt[TASK_ID_UDP]);
@@ -1755,6 +1760,96 @@ static int run_reply_header_test(const char *name)
     return fail;
 }
 
+#if defined(CSP_FP_UDP_CONN_LESS) && (CSP_USE_RDP)
+/* -----------------------------------------------------------------------
+ * T12: an RDP packet on the port of the connectionless UDP server.
+ * The router gives a connectionless socket every packet for its port, RDP ones too. The server
+ * must not dispatch a packet with the RDP flag as an FP request. The test injects a valid FP
+ * request with the RDP flag from a connectionless client port: no reply may come. The same
+ * request without the flag must be answered, so the silence is due to the flag alone.
+ * Returns 0 on PASS, non-zero on FAIL.
+ * ----------------------------------------------------------------------- */
+#define T12_CLIENT_PORT        (14U)   /* bindable (at most CSP_PORT_MAX_BIND), not a server port, not T5_UNBOUND_PORT */
+#define T12_NO_REPLY_WAIT_MS   (4U * SERVER_REPLY_HOLD_MS)
+
+static void t12_inject_req(uint16_t cmd_id, uint8_t extra_flags)
+{
+    csp_packet_t *p_pkt = csp_buffer_get(sizeof(fp_msg_hdr_t));
+    if (NULL == p_pkt)
+    {
+        return;
+    }
+
+    fp_msg_hdr_t *p_hdr = (fp_msg_hdr_t *)p_pkt->data;
+    memset(p_hdr, 0, sizeof(fp_msg_hdr_t));
+    p_hdr->iface_id = TEST_IFACE_ID;
+    p_hdr->cmd_id   = cmd_id;
+    fp_proto_set_function_type(p_hdr, TEST_FUNC_ID, FP_FRAME_TYPE_REQ);
+    p_pkt->length = (uint16_t)sizeof(fp_msg_hdr_t);
+
+    p_pkt->id.pri   = CSP_PRIO_NORM;
+    p_pkt->id.src   = TEST_CLIENT_NODE;
+    p_pkt->id.dst   = TEST_SERVER_NODE;
+    p_pkt->id.dport = TEST_SERVER_PORT;
+    p_pkt->id.sport = T12_CLIENT_PORT;
+    p_pkt->id.flags = (uint8_t)(CSP_FCRC32 | extra_flags);
+    csp_crc32_append(p_pkt);
+
+    csp_qfifo_write(p_pkt, &csp_if_lo, NULL);
+}
+
+static int run_rdp_to_conn_less_test(const char *name)
+{
+    printf("\n[ADV] === %s ===\n", name);
+
+    int          fail = 0;
+    csp_socket_t sock = { .opts = CSP_SO_CONN_LESS };
+
+    if ((CSP_ERR_NONE != csp_bind(&sock, T12_CLIENT_PORT)) || (CSP_ERR_NONE != csp_listen(&sock, 1)))
+    {
+        printf("[ADV] %s FAIL: cannot open client port %u\n", name, (unsigned)T12_CLIENT_PORT);
+        return 1;
+    }
+
+    t12_inject_req(1201U, CSP_FRDP);
+    csp_packet_t *p_rsp = csp_recvfrom(&sock, T12_NO_REPLY_WAIT_MS);
+    if (NULL != p_rsp)
+    {
+        printf("[ADV] %s FAIL: the server answered a packet with the RDP flag (cmd_id=%u)\n", name,
+               (unsigned)((const fp_msg_hdr_t *)p_rsp->data)->cmd_id);
+        csp_buffer_free(p_rsp);
+        fail = 1;
+    }
+
+    t12_inject_req(1202U, 0U);
+    p_rsp = csp_recvfrom(&sock, REQUEST_TIMEOUT_MS);
+    if (NULL == p_rsp)
+    {
+        printf("[ADV] %s FAIL: no reply to the same request without the RDP flag\n", name);
+        fail = 1;
+    }
+    else
+    {
+        if (((const fp_msg_hdr_t *)p_rsp->data)->cmd_id != 1202U)
+        {
+            printf("[ADV] %s FAIL: reply cmd_id=%u, expected 1202\n", name,
+                   (unsigned)((const fp_msg_hdr_t *)p_rsp->data)->cmd_id);
+            fail = 1;
+        }
+        csp_buffer_free(p_rsp);
+    }
+
+    (void)csp_socket_close(&sock);
+
+    if (0 == fail)
+    {
+        printf("[ADV] %s PASS\n", name);
+    }
+
+    return fail;
+}
+#endif
+
 int main(void)
 {
     printf("[ADV] Adversarial test starting...\n");
@@ -1783,6 +1878,9 @@ int main(void)
     failures += run_sync_unset_pending_test("T9 (sync request with params set field by field: stale pending packet not freed)");
     failures += run_close_parked_test("T10 (session closed with a response still parked: response freed once)");
     failures += run_reply_header_test("T11 (reply header of the UDP server: fixed and new source port)");
+#if defined(CSP_FP_UDP_CONN_LESS) && (CSP_USE_RDP)
+    failures += run_rdp_to_conn_less_test("T12 (RDP packet on the connectionless UDP server port: not dispatched)");
+#endif
 
     if (failures > 0)
     {

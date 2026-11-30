@@ -12,16 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CSP_FP_UDP_IDLE_CLOSE_MS` and `CSP_FP_RDP_IDLE_CLOSE_MS` in `fp_csp_binder_cfg.h`: the time a
   server thread keeps a connection open after its last packet (before, a fixed 50 ms). The default
   is 50, also for a configuration copied from an earlier template. With 0, a request on another
-  connection no longer waits for the previous connection's idle time. The close race test also runs
-  with 0.
+  connection no longer waits for the previous connection's idle time. For RDP, csp-es raises a value
+  other than 0 to the RDP connection timeout, so only 0 changes the wait there. The close race test
+  also runs with 0.
 - `CSP_FP_UDP_CONN_LESS` in `fp_csp_binder_cfg.h` (off in the template): the UDP server thread
   serves FP requests without connections. It reads each request from a connectionless socket and
-  answers it with the header a connection gives the reply (source port 12, the request's source as
-  destination, the request's priority and flags), so clients that match a reply on its source port
-  work as before. No request waits for the idle time of another. A request handler must send its
-  reply before it returns.
+  answers it with the header a connection gives the reply (source port `CSP_FP_UDP_SERVER_PORT`, the
+  request's source as destination, the request's priority and flags), so clients that match a reply
+  on its source port work as before; a request to the broadcast address is answered from the address
+  of the outgoing interface. No request waits for the idle time of another. A reply sent while its
+  request is in dispatch, from any task, goes to the request's sender; a reply sent after the handler
+  returned goes to the sender of the request in dispatch at that time, or is dropped when there is
+  none. A short lock (`FP_CSP_BINDER_OS_LOCK()` and `FP_CSP_BINDER_OS_UNLOCK()`, new in the OS port
+  templates and needed with this option) keeps a reply from reading a half-written request header.
+  An RDP packet on the UDP server port is dropped with an error trace.
 - Functional test T11: the header of the UDP server's reply, with a fixed and with a new source
-  port. The functional tests also run with the connectionless UDP server
+  port. Functional test T12: the connectionless server does not dispatch a packet with the RDP
+  flag on its port. The functional tests also run with the connectionless UDP server
   (`FP_CSP_BINDER_TEST_UDP_CONN_LESS`).
 - Host unit test `tests/close_race` (Catch2): the real server loop and the real csp-es router and
   connection code on a fake kernel, which puts the server's idle close at each step of the router's

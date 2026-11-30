@@ -70,6 +70,15 @@ static inline void fp_csp_binder_trace_discard(const char *fmt, ...) { (void)fmt
     osThreadAttr_t thread_tcb;             \
     osThreadFunc_t p_thread_func;
 
+/**
+ * @brief Short lock around the request header of the connectionless UDP server (CSP_FP_UDP_CONN_LESS).
+ *
+ * Held for a copy of a few bytes, never around a call that blocks. Needed only with CSP_FP_UDP_CONN_LESS;
+ * the build stops with an error when that option is on and these macros are missing.
+ */
+#define FP_CSP_BINDER_OS_LOCK()   ((void)osKernelLock())
+#define FP_CSP_BINDER_OS_UNLOCK() ((void)osKernelUnlock())
+
 /*
  ***************************************************************************************************
  * OS PORT FUNCTION DECLARATIONS

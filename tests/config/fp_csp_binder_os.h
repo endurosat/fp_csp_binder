@@ -51,6 +51,11 @@
     pthread_attr_t  thread_attr;            \
     void           *(*p_thread_func)(void *);
 
+/** @brief Short lock around the request header of the connectionless UDP server (CSP_FP_UDP_CONN_LESS) */
+extern pthread_mutex_t fp_csp_binder_os_lock;
+#define FP_CSP_BINDER_OS_LOCK()   ((void)pthread_mutex_lock(&fp_csp_binder_os_lock))
+#define FP_CSP_BINDER_OS_UNLOCK() ((void)pthread_mutex_unlock(&fp_csp_binder_os_lock))
+
 /*
  ***************************************************************************************************
  * OS PORT FUNCTION DECLARATIONS

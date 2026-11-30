@@ -91,6 +91,11 @@ void close_race_run(uint32_t idle_ms, uint32_t t_req2_ms, close_race_order_t ord
     (void)fp_csp_binder_start();
     fk_queue_name(udp_server_cfg.server_socket.rx_queue, "socket12.q");
 
+    if (CLOSE_RACE_T_HANDLER_MS(idle_ms) > 0U)
+    {
+        fake_fp_set_busy_until(1, CLOSE_RACE_T_REQ1_MS + CLOSE_RACE_T_HANDLER_MS(idle_ms));
+    }
+
     fk_at(CLOSE_RACE_T_REQ1_MS, inject_request, (void *)1);
     fk_at(t_req2_ms, inject_request, (void *)2);
 

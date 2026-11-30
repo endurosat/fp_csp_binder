@@ -38,6 +38,9 @@ static void *fp_csp_binder_rx_thread_func_posix(void *arg)
     return NULL;
 }
 
+/** @brief Lock of FP_CSP_BINDER_OS_LOCK() */
+pthread_mutex_t fp_csp_binder_os_lock = PTHREAD_MUTEX_INITIALIZER;
+
 /*
  ***************************************************************************************************
  * SERVER CONFIGURATION INSTANCES

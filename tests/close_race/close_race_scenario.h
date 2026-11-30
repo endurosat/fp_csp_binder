@@ -11,14 +11,16 @@
  * (CSP router task) with the real libcsp connection code. The fake kernel runs the two tasks.
  *
  *  t = 10 ms          request 1 arrives. The router makes connection X, the server reads and dispatches
- *                     it. The server then waits up to idle_ms for the next packet on X
+ *                     it; the handler takes CLOSE_RACE_T_HANDLER_MS (1 ms with idle_ms = 0, else 0). The
+ *                     server then waits up to idle_ms for the next packet on X
  *                     (csp_read(X, idle_ms), CSP_FP_UDP_IDLE_CLOSE_MS).
  *  t = t_req2         request 2 arrives on the same 4-tuple (src, sport, dport) as request 1.
- *  t = 10 + idle_ms   the read of the server times out: the server closes X.
+ *  t = CLOSE_RACE_T_IDLE_CLOSE_MS(idle_ms)
+ *                     the read of the server times out: the server closes X.
  *
- * With t_req2 = 10 + idle_ms both tasks become ready on the same tick. "order" selects which task
- * runs first, and preempt_at selects the OS call of that task at which the other task takes the CPU
- * (0 = no preemption). With idle_ms = 0 the close follows request 1 on the tick it arrives.
+ * With t_req2 = CLOSE_RACE_T_IDLE_CLOSE_MS(idle_ms) both tasks become ready on the same tick. "order"
+ * selects which task runs first, and preempt_at selects the OS call of that task at which the other task
+ * takes the CPU (0 = no preemption).
  */
 
 #ifndef CLOSE_RACE_SCENARIO_H
@@ -33,8 +35,13 @@ extern "C" {
 
 #define CLOSE_RACE_T_REQ1_MS (10U)
 
+/** @brief Time that the handler of request 1 takes. With an idle wait of 0 it takes 1 ms, so that the server's close
+ *  and the arrival of request 2 fall on the same tick with both tasks ready (with 0 ms both requests would arrive
+ *  before the server runs, and the router would queue both before any close). */
+#define CLOSE_RACE_T_HANDLER_MS(idle_ms) (((idle_ms) == 0U) ? 1U : 0U)
+
 /** @brief Time at which the server read times out after request 1, for an idle wait of idle_ms */
-#define CLOSE_RACE_T_IDLE_CLOSE_MS(idle_ms) (CLOSE_RACE_T_REQ1_MS + (idle_ms))
+#define CLOSE_RACE_T_IDLE_CLOSE_MS(idle_ms) (CLOSE_RACE_T_REQ1_MS + CLOSE_RACE_T_HANDLER_MS(idle_ms) + (idle_ms))
 
 typedef enum
 {

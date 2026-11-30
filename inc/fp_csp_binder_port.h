@@ -79,8 +79,9 @@
 #define CSP_FP_UDP_IDLE_CLOSE_MS (50U)
 #endif
 
-/** @brief Time (ms) that the RDP server thread keeps a connection open after its last packet.
- *  Default: 50, the fixed wait of the releases before it was configurable. */
+/** @brief Time (ms) that the RDP server thread waits for the next packet of a connection.
+ *  Default: 50, the fixed wait of the releases before it was configurable. csp-es raises a value other than 0
+ *  to the RDP connection timeout, so only 0 changes the wait. */
 #ifndef CSP_FP_RDP_IDLE_CLOSE_MS
 #define CSP_FP_RDP_IDLE_CLOSE_MS (50U)
 #endif

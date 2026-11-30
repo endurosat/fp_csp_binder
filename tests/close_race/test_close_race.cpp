@@ -41,6 +41,21 @@ const char *order_name(close_race_order_t order)
     return (order == CLOSE_RACE_ROUTER_FIRST) ? "router routes request 2, server preempts it"
                                        : "server closes the idle connection, router preempts it";
 }
+
+/* The task whose OS call comes first in the trace of the race tick: "router", "server" or "" */
+std::string first_task(const close_race_result_t &res)
+{
+    const std::string trace = (res.p_trace != nullptr) ? res.p_trace : "";
+    const size_t      r     = trace.find(" router: ");
+    const size_t      s     = trace.find(" server: ");
+
+    if ((r == std::string::npos) && (s == std::string::npos))
+    {
+        return "";
+    }
+
+    return (r < s) ? "router" : "server";
+}
 } // namespace
 
 TEST_CASE("requests with no race are served", "[close_race]")
@@ -82,6 +97,8 @@ TEST_CASE("a request that arrives at the idle close of the FP server is not lost
 
     for (close_race_order_t order : { CLOSE_RACE_ROUTER_FIRST, CLOSE_RACE_SERVER_FIRST })
     {
+        int checked_order = 0;
+
         for (unsigned preempt_at = 0U; preempt_at <= 16U; preempt_at++)
         {
             close_race_result_t res{};
@@ -93,12 +110,19 @@ TEST_CASE("a request that arrives at the idle close of the FP server is not lost
             }
 
             checked++;
+            checked_order++;
             INFO("interleaving: " << order_name(order) << " at its OS call " << preempt_at << " (0 = no preemption)");
             INFO("OS calls from the race tick:\n" << res.p_trace);
+            // Both tasks must be ready on the race tick, and the chosen one must run first: otherwise this order
+            // checks nothing that the other order does not
+            CHECK(first_task(res) == ((order == CLOSE_RACE_ROUTER_FIRST) ? "router" : "server"));
             CHECK(served_list(res) == "1,2");
             CHECK(res.buffers_in_use == 0);
             CHECK(res.open_conns == 0);
         }
+
+        INFO("order: " << order_name(order));
+        CHECK(checked_order >= 3);
     }
 
     CHECK(checked >= 6);

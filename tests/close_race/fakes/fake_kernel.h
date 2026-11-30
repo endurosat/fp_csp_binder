@@ -49,6 +49,10 @@ uint32_t fk_now(void);
 /** @brief Call fn(arg) in kernel context (not in a task) at time t_ms. */
 void fk_at(uint32_t t_ms, void (*fn)(void *), void *arg);
 
+/** @brief Block the calling task until t_ms (a busy request handler); returns at once in kernel context or when
+ *  t_ms is not in the future. */
+void fk_sleep_until(uint32_t t_ms);
+
 /** @brief When several tasks become ready at t_ms, let the task first run first. */
 void fk_first_at(uint32_t t_ms, fk_task_t first);
 

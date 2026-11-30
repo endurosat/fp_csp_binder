@@ -311,6 +311,18 @@ void fk_at(uint32_t t_ms, void (*fn)(void *), void *arg)
     abort();
 }
 
+void fk_sleep_until(uint32_t t_ms)
+{
+    static const char sleep_obj = 0; /* wait object that nothing wakes: only the deadline ends the sleep */
+
+    point("sleep", "handler");
+
+    if ((cur >= 0) && (t_ms > now_ms))
+    {
+        block_on(&sleep_obj, true, t_ms);
+    }
+}
+
 void fk_first_at(uint32_t t_ms, fk_task_t first)
 {
     first_rule.set   = true;

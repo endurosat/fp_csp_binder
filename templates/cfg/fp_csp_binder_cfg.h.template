@@ -38,7 +38,8 @@
  *  connectionless socket and answers it with the header a connection gives the reply: source port
  *  CSP_FP_UDP_SERVER_PORT, the request's source as destination, the request's priority and flags. There is no
  *  idle wait, so CSP_FP_UDP_IDLE_CLOSE_MS and CSP_FP_UDP_BACKLOG_CNT do not apply, and the answer time does not
- *  depend on the time since the previous request. Off by default. */
+ *  depend on the time since the previous request. Needs FP_CSP_BINDER_OS_LOCK() and FP_CSP_BINDER_OS_UNLOCK() in
+ *  fp_csp_binder_os.h. Off by default. */
 /* #define CSP_FP_UDP_CONN_LESS */
 #endif
 
@@ -49,8 +50,9 @@
 /** @brief Max number of RDP connections allocated for FP communication */
 #define CSP_FP_RDP_BACKLOG_CNT (2)
 
-/** @brief Time (ms) that the RDP server keeps a connection open after its last packet (see
- *  CSP_FP_UDP_IDLE_CLOSE_MS). 50 if not defined. */
+/** @brief Time (ms) that the RDP server waits for the next packet of a connection (see CSP_FP_UDP_IDLE_CLOSE_MS).
+ *  50 if not defined. csp-es raises a value other than 0 to the RDP connection timeout, so only 0 changes the wait,
+ *  and it closes an RDP connection at once, without the check for a waiting request. */
 #define CSP_FP_RDP_IDLE_CLOSE_MS (50)
 #endif
 

@@ -15,6 +15,11 @@
 #error You must define at least one of the thread options: ENABLE_UDP_THREAD or ENABLE_RDP_THREAD.
 #endif
 
+#if defined(ENABLE_UDP_THREAD) && defined(CSP_FP_UDP_CONN_LESS) && \
+    (!defined(FP_CSP_BINDER_OS_LOCK) || !defined(FP_CSP_BINDER_OS_UNLOCK))
+#error CSP_FP_UDP_CONN_LESS needs FP_CSP_BINDER_OS_LOCK() and FP_CSP_BINDER_OS_UNLOCK() in fp_csp_binder_os.h (see the OS port templates).
+#endif
+
 /* Optional per-translation-unit logger init — provided by fp_csp_binder_os.h or defaults to no-op */
 FP_CSP_BINDER_INIT_LOGGER
 
@@ -31,6 +36,10 @@ FP_CSP_BINDER_INIT_LOGGER
  *  a request. The hook itself (@ref FP_CSP_BINDER_PRE_REQUEST_HOOK) decides how to use this value.
  */
 #define MAX_SENSE_WAIT_TIMEOUT_MS (10000U)
+
+/** @brief Time (ms) that a server thread waits for a connection or a request before it reports to the task
+ *  monitor again. Bounds the interval of TASK_MONITOR_ALIVE_INDICATION() of an idle server thread. */
+#define SERVER_WAIT_MS (30000U)
 
 /*
  ***************************************************************************************************
@@ -75,7 +84,7 @@ static void csp_fp_serve_conn_less(csp_server_cfg_t *const p_server_cfg);
  *  @param[in] p_packet reply; the function takes ownership
  *
  *  @retval true  the reply was given to the router
- *  @retval false no request is in dispatch (a reply after the handler returned); the reply is dropped
+ *  @retval false no request is in dispatch (a reply sent between two requests); the reply is dropped
  */
 static bool csp_fp_send_conn_less_reply(csp_packet_t *p_packet);
 #endif
@@ -112,7 +121,7 @@ bool fp_csp_binder_start(void)
 #endif
 
     // The idle wait comes from the project configuration, not from the server instances of the OS port file:
-    // a port file copied from an earlier template does not set it
+    // a port file copied from an earlier template does not set it.
 #ifdef ENABLE_UDP_THREAD
     udp_server_cfg.idle_close_ms = CSP_FP_UDP_IDLE_CLOSE_MS;
     server_thread_res            = csp_start_fp_server(&udp_server_cfg);
@@ -162,7 +171,7 @@ static bool csp_start_fp_server(csp_server_cfg_t *const p_server_cfg)
     p_server_cfg->server_socket.opts = p_server_cfg->opts;
 
 #if defined(ENABLE_UDP_THREAD) && defined(CSP_FP_UDP_CONN_LESS)
-    // Set here, not in the server instance of the OS port file, so that the port file does not change
+    // Set here, not in the server instance of the OS port file, so that the port file does not change.
     if (&udp_server_cfg == p_server_cfg)
     {
         p_server_cfg->server_socket.opts |= CSP_SO_CONN_LESS;
@@ -289,7 +298,7 @@ void fp_csp_binder_rx_thread_func(void *p_args)
         TASK_MONITOR_ALIVE_INDICATION(p_server_cfg->task_mon_id);
 
         p_server_cfg->csp_params.p_active_conn = csp_accept(&p_server_cfg->server_socket,
-                                                            30000);
+                                                            SERVER_WAIT_MS);
 
         if (NULL != p_server_cfg->csp_params.p_active_conn)
         {
@@ -332,37 +341,60 @@ static void csp_fp_trace_rx(const csp_server_cfg_t *p_server_cfg, const csp_pack
 static void csp_fp_serve_conn_less(csp_server_cfg_t *const p_server_cfg)
 {
     // Each request is read from the socket queue and answered on its own: no connection is opened, held for
-    // an idle time or closed, so a request never waits for the idle time of another
+    // an idle time or closed, so a request never waits for the idle time of another.
     while (true)
     {
         TASK_MONITOR_ALIVE_INDICATION(p_server_cfg->task_mon_id);
 
-        csp_packet_t *p_rpacket = csp_recvfrom(&p_server_cfg->server_socket, 30000);
+        csp_packet_t *p_rpacket = csp_recvfrom(&p_server_cfg->server_socket, SERVER_WAIT_MS);
 
-        if (NULL != p_rpacket)
+        if (NULL == p_rpacket)
         {
-            csp_fp_trace_rx(p_server_cfg, p_rpacket);
-
-            // Keep the header: the dispatch frees the request when the handler returns. The handler answers within
-            // the dispatch; a reply after it finds no open request and is dropped, so that it cannot go to the
-            // sender of a later request
-            p_server_cfg->conn_less_req_id   = p_rpacket->id;
-            p_server_cfg->conn_less_req_open = true;
-
-            csp_fp_dispatch_rcvd_packet(p_rpacket, &p_server_cfg->csp_params);
-
-            p_server_cfg->conn_less_req_open = false;
+            continue;
         }
+
+        csp_fp_trace_rx(p_server_cfg, p_rpacket);
+
+        // The router gives a connectionless socket every packet for its port, RDP ones included, with the RDP
+        // header still in the data: there is no RDP connection to serve it, so it is not an FP request.
+        if (0U != (p_rpacket->id.flags & CSP_FRDP))
+        {
+            ES_TRACE_ERROR("[%s] RDP packet from %u:%u on the connectionless UDP server: dropped",
+                           p_server_cfg->p_cfg_name, (unsigned)p_rpacket->id.src, (unsigned)p_rpacket->id.sport);
+            csp_buffer_free(p_rpacket);
+            continue;
+        }
+
+        // Keep the header of the request in dispatch: the dispatch frees the request when the handler returns.
+        // A reply sent while the request is in dispatch, from any task, goes to its sender. A reply sent after the
+        // handler returned goes to the sender of the request in dispatch at that time, or is dropped when there is
+        // none. The lock keeps a reply from reading a header that is half written.
+        FP_CSP_BINDER_OS_LOCK();
+        p_server_cfg->conn_less_req_id   = p_rpacket->id;
+        p_server_cfg->conn_less_req_open = true;
+        FP_CSP_BINDER_OS_UNLOCK();
+
+        csp_fp_dispatch_rcvd_packet(p_rpacket, &p_server_cfg->csp_params);
+
+        FP_CSP_BINDER_OS_LOCK();
+        p_server_cfg->conn_less_req_open = false;
+        FP_CSP_BINDER_OS_UNLOCK();
     }
 }
 
 static bool csp_fp_send_conn_less_reply(csp_packet_t *p_packet)
 {
-    const csp_id_t *const p_req = &udp_server_cfg.conn_less_req_id;
+    // Copy the flag and the header in one step: the server thread writes them when the next request comes.
+    FP_CSP_BINDER_OS_LOCK();
+    const bool     req_open = udp_server_cfg.conn_less_req_open;
+    const csp_id_t req      = udp_server_cfg.conn_less_req_id;
+    FP_CSP_BINDER_OS_UNLOCK();
 
-    if (!udp_server_cfg.conn_less_req_open)
+    const csp_id_t *const p_req = &req;
+
+    if (!req_open)
     {
-        ES_TRACE_ERROR("[%s] reply after the request handler returned: dropped", udp_server_cfg.p_cfg_name);
+        ES_TRACE_ERROR("[%s] reply with no request in dispatch: dropped", udp_server_cfg.p_cfg_name);
         csp_buffer_free(p_packet);
 
         return false;
@@ -377,8 +409,9 @@ static bool csp_fp_send_conn_less_reply(csp_packet_t *p_packet)
 
     // The header that a connection gives the reply (csp-es, csp_route.c): the request's priority and flags, the
     // request's destination as source, and the two ports swapped, so the reply comes from the server port. Clients
-    // match a reply on that port. A request to the broadcast address is answered from the address of the outgoing
-    // interface, as csp_sendto_reply() does
+    // match a reply on that port. One difference: a request to the broadcast address is answered from the address
+    // of the outgoing interface, as csp_sendto_reply() does, while a connection would answer from the broadcast
+    // address.
     p_packet->id.flags = p_req->flags;
     p_packet->id.src   = (p_req->dst != csp_id_get_max_nodeid()) ? p_req->dst : 0U;
 
@@ -420,7 +453,7 @@ static bool fp_csp_binder_send(void *p_disp_ctx)
 
 #if defined(ENABLE_UDP_THREAD) && defined(CSP_FP_UDP_CONN_LESS)
     // Reply of the connectionless UDP server: recognised by its own parameters, which the server thread owns, and
-    // not by a field that a caller of the client functions could leave unset
+    // not by a field that a caller of the client functions could leave unset.
     if (&udp_server_cfg.csp_params == p_csp_params)
     {
         return csp_fp_send_conn_less_reply(p_packet);
