@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-11-30
+
 ### Added
 
 - `CSP_FP_UDP_IDLE_CLOSE_MS` and `CSP_FP_RDP_IDLE_CLOSE_MS` in `fp_csp_binder_cfg.h`: the time a
