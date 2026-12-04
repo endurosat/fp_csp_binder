@@ -11,7 +11,8 @@
 # It needs the dependencies of the functional tests (tests/scripts/setup_environment.sh):
 #   cmake -S tests/close_race -B build-close-race
 #   cmake --build build-close-race && ctest --test-dir build-close-race --output-on-failure
-cmake_minimum_required(VERSION 3.15)
+# 3.21: tests/scripts/run_close_race_test.sh writes a JUnit report with ctest --output-junit.
+cmake_minimum_required(VERSION 3.21)
 
 project(fp_csp_binder_close_race LANGUAGES C CXX)
 

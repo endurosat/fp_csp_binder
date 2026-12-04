@@ -17,6 +17,9 @@
 #              $BUILD_DIR/build-close-race, beside build.sh's $BUILD_DIR/build
 #   DEPS_DIR: Dependencies directory (default: ./deps); as in build.sh, the
 #             dependencies are taken from $DEPS_DIR or from $DEPS_DIR/deps
+#   JUNIT_REPORT: JUnit report that ctest writes, one test case per Catch2 test
+#             case (default: $BUILD_DIR/build-close-race/test-results.xml).
+#             ctest --output-junit needs CMake 3.21 or later.
 ##############################################################################
 
 set -euo pipefail
@@ -24,6 +27,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-.}/build-close-race"
+JUNIT_REPORT="${JUNIT_REPORT:-$BUILD_DIR/test-results.xml}"
 DEPS_DIR="${DEPS_DIR:-.}"
 
 # setup_environment.sh puts the dependencies in <its argument>/deps: run_functional_tests.sh
@@ -42,4 +46,8 @@ cmake -S "$PROJECT_ROOT/tests/close_race" -B "$BUILD_DIR" \
     -DFP_PATH="$DEPS_DIR/fp" \
     -DFP_CFG_DIR="$PROJECT_ROOT/tests/config/fp"
 cmake --build "$BUILD_DIR" -j"$(nproc)"
-ctest --test-dir "$BUILD_DIR" --output-on-failure
+# ctest takes a relative --output-junit path from the test directory: make it absolute
+mkdir -p "$(dirname "$JUNIT_REPORT")"
+JUNIT_REPORT="$(cd "$(dirname "$JUNIT_REPORT")" && pwd)/$(basename "$JUNIT_REPORT")"
+ctest --test-dir "$BUILD_DIR" --output-on-failure --output-junit "$JUNIT_REPORT"
+echo "JUnit report: $JUNIT_REPORT"

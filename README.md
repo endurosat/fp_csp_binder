@@ -215,7 +215,7 @@ The functional tests build the library on Linux together with `fp` and `csp-es` 
 `run_functional_tests.sh` runs tests 1 and 2 with and without the RDP server thread and with the
 connectionless UDP server, then test 3.
 
-Requirements: CMake 3.20 or later, GCC and G++ (the `fp` build and the close race test need a C++ compiler), make, git,
+Requirements: CMake 3.20 or later (3.21 for the JUnit report of the close race test), GCC and G++ (the `fp` build and the close race test need a C++ compiler), make, git,
 pkg-config, CA certificates for the HTTPS clones, and the libzmq development package. libcjson is
 optional (csp-es builds an extra tool with it). The close race test needs Catch2 3: an installed
 one, or CMake fetches it from GitHub at configure time, which needs network access. On Debian or

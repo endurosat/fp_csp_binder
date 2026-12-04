@@ -163,6 +163,22 @@ call of the server, and checks that the chosen task really runs first. The serve
 CSP buffer or connection may stay in use. It needs Catch2 3: an installed one, or CMake fetches it
 from GitHub at configure time, which needs network access.
 
+## Test Reports
+
+Each run writes a JUnit report beside its build, so CI can show every test case:
+
+- `run_tests.sh` writes `$BUILD_DIR/build/test-results.xml` (or `$JUNIT_REPORT`): one test case
+  for `fp_client`, one for the `fp_adversarial` program and one for each adversarial test (T1,
+  T2, ...), with the program's output. The class name is `functional.<base directory>` (e.g.
+  `functional.build-nordp`, or `$JUNIT_CLASSNAME`), so the three builds of
+  `run_functional_tests.sh` stay apart. A missing build directory or test program is written as a
+  failed test case before the script exits.
+- `run_close_race_test.sh` writes `$BUILD_DIR/build-close-race/test-results.xml` (or
+  `$JUNIT_REPORT`) with `ctest --output-junit`: one test case per Catch2 test case.
+
+With `run_functional_tests.sh` the reports are `build/build/`, `build-nordp/build/`,
+`build-connless/build/` and `build/build-close-race/` `test-results.xml`.
+
 ## Dependencies
 
 The scripts clone:
@@ -174,7 +190,7 @@ an installed Catch2 3 (for example `catch2` on Debian or Ubuntu) and otherwise f
 GitHub, so an offline machine needs it installed.
 
 System dependencies (checked, not installed, by the scripts):
-- `cmake` 3.20 or later, `make`
+- `cmake` 3.20 or later, `make`; the close race test needs 3.21 or later (its JUnit report)
 - `gcc`, `g++`: C and C++ compilers (the `fp` build requires C++)
 - `git`, `ca-certificates`: to clone the dependencies over HTTPS
 - `pkg-config`, `libzmq3-dev`: ZMQ library
@@ -207,7 +223,7 @@ DEPS_DIR=$HOME/fp-deps BUILD_DIR=$HOME/fp-build ./run_functional_tests.sh
 ## Troubleshooting
 
 ### Build Fails with "CMake not found" or a CMake version error
-Install CMake 3.20 or later: `sudo apt-get install cmake`
+Install CMake 3.21 or later (3.20 builds the functional tests, the close race test needs 3.21): `sudo apt-get install cmake`
 
 ### Build Fails with "ZMQ not found"
 ```bash
