@@ -214,7 +214,7 @@ System dependencies (checked, not installed, by the scripts):
 - `TEST_RDP`: `ON` (default) or `OFF`; `build.sh` builds without the RDP server thread with `OFF`.
 - `TEST_UDP_CONN_LESS`: `OFF` (default) or `ON`; `build.sh` builds the UDP server connectionless
   with `ON`.
-- `CSP_ES_VERSION`, `FP_VERSION`: release tags to clone (defaults: `1.5.0` and `1.5.1`). A
+- `CSP_ES_VERSION`, `FP_VERSION`: release tags to clone (defaults: `1.5.0` and `2.0.0`). A
   dependency that is already cloned is reused, so remove the dependencies directory after changing
   a version.
 - `DEPS_DIR`, `BUILD_DIR`: base directories for dependencies and build output (default: the current

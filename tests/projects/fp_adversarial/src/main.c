@@ -309,7 +309,9 @@ static const fidl_if_t g_test_client_fidl = {
 /* -----------------------------------------------------------------------
  * FIDL send-request wrapper matching p_client_req_sync_t:
  *   (disp_ctx, frame_type, p_req, p_resp, timeout)
- * Bridges to fp_disp_client_send_req which needs explicit iface/func IDs.
+ * Bridges to fp_disp_client_send_req_bounded, which needs explicit iface/func IDs
+ * and the size of the response buffer: every synchronous caller passes a
+ * TEST_RESP_SIZE buffer, as generated client code passes its typed response.
  * ----------------------------------------------------------------------- */
 static fp_cmd_status_t test_send_req(fp_dispatch_info_t *p_disp_ctx,
                                      const fp_frame_type_t frame_type,
@@ -317,15 +319,16 @@ static fp_cmd_status_t test_send_req(fp_dispatch_info_t *p_disp_ctx,
                                      void *p_resp,
                                      const uint32_t timeout)
 {
-    return fp_disp_client_send_req(p_disp_ctx,
-                                   TEST_IFACE_ID,
-                                   TEST_FUNC_ID,
-                                   frame_type,
-                                   (uint8_t *)p_request_data,
-                                   (uint32_t)sizeof(fp_msg_hdr_t),
-                                   (uint8_t *)p_resp,
-                                   NULL,
-                                   timeout);
+    return fp_disp_client_send_req_bounded(p_disp_ctx,
+                                           TEST_IFACE_ID,
+                                           TEST_FUNC_ID,
+                                           frame_type,
+                                           (uint8_t *)p_request_data,
+                                           (uint32_t)sizeof(fp_msg_hdr_t),
+                                           (uint8_t *)p_resp,
+                                           (uint32_t)TEST_RESP_SIZE,
+                                           NULL,
+                                           timeout);
 }
 
 static fp_cmd_status_t test_send_req_async(fp_dispatch_info_t            *p_disp_ctx,
@@ -334,15 +337,16 @@ static fp_cmd_status_t test_send_req_async(fp_dispatch_info_t            *p_disp
                                             fp_generic_response_handler_t  p_resp_handler,
                                             const uint32_t                 timeout)
 {
-    return fp_disp_client_send_req(p_disp_ctx,
-                                   TEST_IFACE_ID,
-                                   TEST_FUNC_ID,
-                                   frame_type,
-                                   (uint8_t *)p_request_data,
-                                   (uint32_t)sizeof(fp_msg_hdr_t),
-                                   NULL,            /* async: no sync resp buffer */
-                                   p_resp_handler,
-                                   timeout);
+    return fp_disp_client_send_req_bounded(p_disp_ctx,
+                                           TEST_IFACE_ID,
+                                           TEST_FUNC_ID,
+                                           frame_type,
+                                           (uint8_t *)p_request_data,
+                                           (uint32_t)sizeof(fp_msg_hdr_t),
+                                           NULL, /* async: no sync resp buffer */
+                                           0U,
+                                           p_resp_handler,
+                                           timeout);
 }
 
 /* -----------------------------------------------------------------------
@@ -760,7 +764,7 @@ static int run_sync_close_test(const char *name)
  * T9: a caller that passes its params to fp directly must not have a stale
  * p_pending_pkt freed.
  * Callers such as a gateway build fp_csp_binder_params_t field by field on the
- * stack and call fp_disp_client_send_req themselves, without
+ * stack and call fp_disp_client_send_req_bounded themselves, without
  * fp_csp_binder_req_sync, so p_pending_pkt holds whatever the stack held. Here it
  * points to a real CSP buffer the test still owns. The binder must clear the field
  * itself: the session close must not free that buffer.

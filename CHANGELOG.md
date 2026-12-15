@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   drops it. No connection may stay open and none may be closed twice. `run_close_race_test.sh`
   builds and runs it with the close race test.
 
+### Changed
+
+- The functional tests clone fp 2.0.0 by default (`FP_VERSION`), and the adversarial tests send
+  their requests with `fp_disp_client_send_req_bounded` and the size of the response buffer: fp
+  2.0.0 refuses a synchronous request without one. The binder itself still works with fp 1.5.1
+  or later.
+
 ### Fixed
 
 - A broadcast that the node has no handler for no longer logs `dispatch failed` as an error:
