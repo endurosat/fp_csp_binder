@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-15
+
 ### Added
 
 - Host unit test `tests/orphaned_conn` (Catch2): the real request functions and session callbacks

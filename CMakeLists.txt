@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(fp_csp_binder
-    VERSION 3.0.0
+    VERSION 3.0.1
     LANGUAGES C
     DESCRIPTION "Function Protocol + CubeSat Space Protocol binder library"
 )
