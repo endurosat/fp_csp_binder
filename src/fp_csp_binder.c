@@ -71,6 +71,19 @@ static bool csp_fp_dispatch_rcvd_packet(csp_packet_t *p_pkt, fp_csp_binder_param
 /** @brief This function will be called by the FP service whenever there is a need for FP frame transmission */
 static bool fp_csp_binder_send(void *p_disp_ctx);
 
+/** @brief Close the connection of a client request that fp refused without running its session close
+ *
+ *  Called with the status of the fp request function, while the caller's params are still the binder's. On an
+ *  error status, fp_csp_binder_session_close_handler has closed the connection if fp ran the session close
+ *  before the request returned. A connection still set belongs to a session whose close fp could not run then:
+ *  fp after 1.5.1 retries that close later without the caller's params, and fp up to 1.5.1 drops it, so
+ *  nothing else closes the connection.
+ *
+ *  @param[in,out] p_csp_params communication parameters of the request
+ *  @param[in] req_status status of the fp request function
+ */
+static void fp_csp_binder_close_refused_conn(fp_csp_binder_params_t *const p_csp_params, const fp_cmd_status_t req_status);
+
 /** @brief Log the FP ids of a request that a server thread received */
 static void csp_fp_trace_rx(const csp_server_cfg_t *p_server_cfg, const csp_packet_t *p_pkt);
 
@@ -582,6 +595,20 @@ static bool fp_csp_binder_send(void *p_disp_ctx)
     return send_status;
 }
 
+static void fp_csp_binder_close_refused_conn(fp_csp_binder_params_t *const p_csp_params, const fp_cmd_status_t req_status)
+{
+    if ((FP_CMD_STATUS_NOERROR == req_status) || (NULL == p_csp_params->p_active_conn))
+    {
+        return;
+    }
+
+    ES_TRACE_WARN("closing the connection of a refused request to node %u:%u (status 0x%02x): fp did not close its session",
+                  p_csp_params->dest, p_csp_params->dport, (unsigned)req_status);
+
+    (void)csp_close(p_csp_params->p_active_conn);
+    p_csp_params->p_active_conn = NULL;
+}
+
 const fp_csp_binder_sys_cfg_t *fp_csp_binder_get_csp_sys_cfg(void)
 {
     return &csp_sys_cfg;
@@ -614,7 +641,11 @@ fp_cmd_status_t fp_csp_binder_req_sync(const fp_frame_type_t frame_type, fp_csp_
     // store CSP-specific connection information for later use by @ref fp_csp_binder_send
     p_disp_ctx->p_comm_params = (void *)p_csp_params;
 
-    return (*p_req_func)(FP_CFG_CSP_CTX((fp_dispatch_info_t *)p_disp_ctx), frame_type, p_request_data, p_resp, timeout);
+    fp_cmd_status_t req_status = (*p_req_func)(FP_CFG_CSP_CTX((fp_dispatch_info_t *)p_disp_ctx), frame_type, p_request_data, p_resp, timeout);
+
+    fp_csp_binder_close_refused_conn(p_csp_params, req_status);
+
+    return req_status;
 }
 
 fp_cmd_status_t fp_csp_binder_req_async(const fp_frame_type_t frame_type, fp_csp_binder_params_t *const p_csp_params, p_client_req_async_t p_req_func, fp_dispatch_info_t *p_disp_ctx, void *p_request_data, fp_generic_response_handler_t p_resp_handler, const uint32_t timeout)
@@ -644,7 +675,12 @@ fp_cmd_status_t fp_csp_binder_req_async(const fp_frame_type_t frame_type, fp_csp
     // store CSP-specific connection information for later use by @ref fp_csp_binder_send
     p_disp_ctx->p_comm_params = (void *)p_csp_params;
 
-    return (*p_req_func)(FP_CFG_CSP_CTX((fp_dispatch_info_t *)p_disp_ctx), frame_type, p_request_data, p_resp_handler, timeout);
+    fp_cmd_status_t req_status = (*p_req_func)(FP_CFG_CSP_CTX((fp_dispatch_info_t *)p_disp_ctx), frame_type, p_request_data, p_resp_handler, timeout);
+
+    // an accepted request leaves its connection to its session, which closes it
+    fp_csp_binder_close_refused_conn(p_csp_params, req_status);
+
+    return req_status;
 }
 
 fp_cmd_status_t fp_csp_binder_send_bcast(fp_csp_binder_params_t *const p_csp_params, p_server_bcast_t p_bcast_func, fp_dispatch_info_t *p_disp_ctx, void *p_bcast_data)

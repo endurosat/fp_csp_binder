@@ -229,7 +229,9 @@ static void fp_csp_binder_session_close_handler(fp_disp_session_base_t *const p_
 
     fp_csp_binder_params_t *p_csp_params = (fp_csp_binder_params_t *)p_sess->p_comm_params;
 
-    // Close any active CSP connection associated with this session (the only place that closes it)
+    // Close any active CSP connection associated with this session. A synchronous send closes its own connection
+    // in fp_csp_binder_send, and a refused client request is closed by its request function
+    // (fp_csp_binder_close_refused_conn)
     if (NULL != p_csp_params && NULL != p_csp_params->p_active_conn)
     {
         (void)csp_close(p_csp_params->p_active_conn);

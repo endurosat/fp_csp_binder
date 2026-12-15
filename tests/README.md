@@ -52,6 +52,7 @@ tests/
 ├── README.md                          # This file
 ├── CMakeLists.txt                     # Test build configuration (FP_CSP_BINDER_TEST_RDP=OFF: no RDP thread; FP_CSP_BINDER_TEST_UDP_CONN_LESS=ON: connectionless UDP server)
 ├── close_race/                        # Host unit test of the idle close against the CSP router (Catch2)
+├── orphaned_conn/                     # Host unit test: a refused client request does not leak its connection (Catch2)
 ├── config/
 │   ├── fp_csp_binder_cfg.h            # Linux test configuration (also defines the assertions)
 │   ├── fp_csp_binder_os.h             # Linux OS port header (defines the logging macros)
@@ -162,6 +163,18 @@ test puts the server's close at each OS call of the router, and the router's del
 call of the server, and checks that the chosen task really runs first. The server must dispatch both requests exactly once, and no
 CSP buffer or connection may stay in use. It needs Catch2 3: an installed one, or CMake fetches it
 from GitHub at configure time, which needs network access.
+
+### Test 4: Orphaned connection (`orphaned_conn/`)
+
+A host unit test with the real client request functions (`fp_csp_binder_req_sync()`,
+`fp_csp_binder_req_async()`) and session callbacks; fakes replace the CSP API and the fp session
+manager. The fake fp request opens the session through the binder's `p_open`, which connects, and
+refuses the request with `NO_MEM` or `SENDERR`. It then closes the session at once, defers the close
+(fp after 1.5.1: the retry calls `p_close` without the caller's parameters) or drops it (fp up to
+1.5.1). No connection may stay open and none may be closed twice; an accepted asynchronous request
+keeps its connection for its session. The close race build includes this test
+(`tests/close_race/CMakeLists.txt` adds the directory), so `run_close_race_test.sh` runs it and its
+JUnit report lists its test cases.
 
 ## Test Reports
 

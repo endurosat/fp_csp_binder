@@ -80,3 +80,6 @@ target_include_directories(close_race_test PRIVATE
 target_compile_options(close_race_test PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wno-unused-variable -Wno-unused-but-set-variable>)
 target_link_libraries(close_race_test PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(close_race_test)
+
+# The orphaned connection host test shares this build: run_close_race_test.sh and its JUnit report cover it too
+add_subdirectory(${PROJECT_SOURCE_DIR}/../orphaned_conn ${CMAKE_BINARY_DIR}/orphaned_conn)

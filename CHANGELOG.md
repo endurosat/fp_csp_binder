@@ -7,10 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Host unit test `tests/orphaned_conn` (Catch2): the real request functions and session callbacks
+  with a fake fp, which refuses the request and closes its session at once, defers the close or
+  drops it. No connection may stay open and none may be closed twice. `run_close_race_test.sh`
+  builds and runs it with the close race test.
+
 ### Fixed
 
 - A broadcast that the node has no handler for no longer logs `dispatch failed` as an error:
   every node gets every broadcast on the bus.
+- A client request that fp refuses after the binder opened its CSP connection no longer leaves the
+  connection open when fp could not close the request's session before it returned (its session lock
+  could not be taken). The session close is the only place that closed the connection, and it finds
+  the connection through the caller's parameters, which the caller owns again once the request
+  returns: fp up to 1.5.1 drops such a close, and later fp retries it without the parameters.
+  `fp_csp_binder_req_sync()` and `fp_csp_binder_req_async()` now close the connection of a refused
+  request themselves when it is still open, with a warning trace. A caller that passes its parameters
+  to fp directly, not through these functions, is not covered.
 
 ## [3.0.0] - 2026-11-30
 

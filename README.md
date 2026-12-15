@@ -211,9 +211,12 @@ The functional tests build the library on Linux together with `fp` and `csp-es` 
 3. **Close race test** (`tests/close_race`): a host unit test with the real server loop and the real
    csp-es router; a fake kernel puts the server's idle close at each step of the router's delivery
    of a new request, with an idle wait of 50 ms and of 0. The request must be dispatched exactly once.
+4. **Orphaned connection test** (`tests/orphaned_conn`): a host unit test of the client request
+   functions with a fake fp that refuses the request and closes its session at once, defers the
+   close or drops it. No CSP connection may stay open, and none may be closed twice.
 
 `run_functional_tests.sh` runs tests 1 and 2 with and without the RDP server thread and with the
-connectionless UDP server, then test 3.
+connectionless UDP server, then tests 3 and 4 (one build, `run_close_race_test.sh`).
 
 Requirements: CMake 3.20 or later (3.21 for the JUnit report of the close race test), GCC and G++ (the `fp` build and the close race test need a C++ compiler), make, git,
 pkg-config, CA certificates for the HTTPS clones, and the libzmq development package. libcjson is
