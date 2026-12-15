@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A broadcast that the node has no handler for no longer logs `dispatch failed` as an error:
+  every node gets every broadcast on the bus.
+
 ## [3.0.0] - 2026-11-30
 
 ### Added

@@ -212,7 +212,18 @@ static bool csp_fp_dispatch_rcvd_packet(csp_packet_t *p_pkt, fp_csp_binder_param
 
     if (!disp_res)
     {
-        ES_TRACE_ERROR("dispatch failed with status 0x%02x", ((fp_msg_hdr_t *)disp_ctx.p_data)->status);
+        fp_proto_func_attr_t fp_attr = { 0 };
+
+        if (p_pkt->length >= sizeof(fp_msg_hdr_t))
+        {
+            fp_proto_get_func_attributes((const fp_msg_hdr_t *)p_pkt->data, &fp_attr);
+        }
+
+        // A broadcast goes to every node: one this node has no handler for is not a failure (fp_disp traces it)
+        if (FP_FRAME_TYPE_BROADCAST != fp_attr.frame_type)
+        {
+            ES_TRACE_ERROR("dispatch failed with status 0x%02x", ((fp_msg_hdr_t *)disp_ctx.p_data)->status);
+        }
     }
 
     csp_buffer_free(p_pkt);
